@@ -1,0 +1,44 @@
+# CodeSavant
+
+An assessment platform for AI-assisted coding. Candidates prompt a built-in assistant to solve a task, run tests, refine their prompts, then debug a regression the platform injects into their own passing code. Scoring is explainable (Prompt Quality 40, Prompt Improvement 10, Test Cases 30, Debug 20) and token use is metered, reduced and reported.
+
+## Run it
+
+```powershell
+# backend (Python 3.12)
+cd backend
+python -m venv .venv
+.\.venv\Scripts\python -m pip install -r requirements.txt
+copy .env.example .env          # add OPENAI_API_KEY to use OpenAI; without it the offline mock model is used
+.\.venv\Scripts\python -m uvicorn app.main:app --port 8000
+
+# frontend (Node 20+)
+cd frontend
+npm install
+npm run dev                     # http://localhost:3000
+```
+
+Demo path: **Scorecards → Add 5 synthetic candidates → Export to Excel**, then **Start assessment** to take a challenge yourself.
+
+Tests: `cd backend; .\.venv\Scripts\python -m pytest -q` (sandbox escapes, the full candidate journey, context reduction, budget, timer, integrity, overrides, admin validation, reproducible bugs, personas, export).
+
+## How it works
+
+| Area | Where | Notes |
+|---|---|---|
+| Event log | `backend/app/db.py` | Append-only `events` table is the source of truth for replay, autosave and scoring evidence. |
+| Sandbox | `backend/app/sandbox.py` | No Docker needed: isolated `python -I -S` process, Windows Job Object (256 MB, no child processes), audit-hook guard (no network, subprocess, writes or reads outside the stdlib), timeout. Expected answers never enter the sandbox; outputs are graded by the parent. |
+| Context engine | `backend/app/context.py` | Cacheable system prefix, rolling summary of older turns, code sent as "unchanged" or a diff, compressed test feedback, re-pasted code replaced by a reference. Every request also measures the naive full-history size, so savings are real numbers. |
+| Token meter and hints | `backend/app/service.py` `meter()`, `backend/app/hints.py` | Budget, burn rate, projection, 70/90% and spike warnings, pre-send estimate, duplicate/vague/ungrounded/statement-paste hints, one-click compression. |
+| Bug injection | `backend/app/bugs.py` | AST mutation of the candidate's own code, seeded and validated (must break a public test), with a curated fallback per challenge. Pre-bug versions are locked and never sent to the model. |
+| Scoring | `backend/app/scoring.py` | Rules (40%) blended with an OpenAI judge (60%) when a key is set; one batched judge call per session; prompt-injection attempts are flagged and judged by rules only. Every point carries a reason and evidence. |
+| Synthetic candidates | `backend/app/personas.py` | Five scripted personas driven through the real pipeline on a simulated clock with fixed bug seeds, so the cohort is reproducible. |
+| Excel export | `backend/app/export.py` | Summary with native charts, score explanations, prompt history, token ledger, final tests, integrity log. |
+| UI | `frontend/` | Next.js 16, Sketchbook design system (playful-ui-systems skill), dependency-free charts. Pages: start, workspace, studio, scorecards, review. |
+
+## Known limits
+
+- Python is the only candidate language so far.
+- The code editor (Monaco) loads from a CDN, so the workspace needs internet access.
+- Offline, Prompt Quality is rules-only; set `OPENAI_API_KEY` for the LLM judge. Token prices in `.env` are for cost analytics only. Check them against your model.
+- The subprocess sandbox is defence in depth, not a container boundary. Use Docker or a VM for hostile, untrusted candidates at scale.
