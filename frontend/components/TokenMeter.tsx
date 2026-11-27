@@ -16,14 +16,14 @@ export function TokenMeter({ meter, pendingTokens = 0 }: { meter: Meter; pending
     naive: meter.series.slice(0, i + 1).reduce((s, q) => s + q.naive + q.output, 0),
   }));
   const savedPct = meter.naive_total ? meter.saved / meter.naive_total : 0;
-  const numColor = meter.level === "high" ? "text-bubble" : meter.level === "warn" ? "text-sun" : "text-lime";
-  const fill = meter.level === "high" ? "var(--tangerine)" : meter.level === "warn" ? "var(--sun)" : "var(--lime)";
+  const numColor = meter.level === "high" ? "text-rose" : meter.level === "warn" ? "text-amber" : "text-signal";
+  const fill = meter.level === "high" ? "var(--rose)" : meter.level === "warn" ? "var(--amber)" : "var(--signal)";
 
   return (
     <section className="tile tile-ink p-5" aria-labelledby="meter-h">
       <div className="flex items-center justify-between gap-2">
         <h2 id="meter-h" className="text-base">Token budget</h2>
-        <span className={`sticker flat ${meter.level === "high" ? "bubble" : meter.level === "warn" ? "sun" : ""}`}>{Math.round(pct * 100)}% used</span>
+        <span className={`badge ${meter.level === "high" ? "rose" : meter.level === "warn" ? "amber" : "signal"}`}>{Math.round(pct * 100)}% used</span>
       </div>
       <div className={`num mt-3 text-[3.4rem] ${numColor}`}><CountUp value={meter.remaining} /></div>
       <p className="muted text-sm font-semibold">tokens left of {fmt(meter.budget)}{meter.tokenizer_estimate ? " (estimated)" : ""}</p>
@@ -41,7 +41,7 @@ export function TokenMeter({ meter, pendingTokens = 0 }: { meter: Meter; pending
       </div>
 
       {meter.warnings.map((w) => (
-        <div key={w} role="status" className="mt-3 rounded-2xl bg-sun px-3 py-2 text-sm font-semibold text-ink"><b className="font-display">Heads up. </b>{w}</div>
+        <div key={w} role="status" className="mt-3 border-l-[3px] border-amber bg-white/8 px-3 py-2 text-sm"><b className="font-semibold text-amber">Heads up. </b>{w}</div>
       ))}
 
       <div className="mt-3 grid grid-cols-3 gap-2">
@@ -60,10 +60,10 @@ export function TokenMeter({ meter, pendingTokens = 0 }: { meter: Meter; pending
       <div className="mt-2">
         <LineChart height={130} xUnit="m" data={data} area="used"
           series={[
-            { key: "naive", label: "Without context reduction", color: "var(--tangerine)", dash: "6 5", width: 2 },
-            { key: "used", label: "Actually used", color: "var(--lime)", width: 2.5 },
+            { key: "naive", label: "Without context reduction", color: "var(--amber)", dash: "6 5", width: 2 },
+            { key: "used", label: "Actually used", color: "var(--signal)", width: 2.5 },
           ]}
-          hLine={{ y: meter.budget, label: "budget", color: "var(--bubble)" }}
+          hLine={{ y: meter.budget, label: "budget", color: "var(--rose)" }}
           ariaLabel={`Cumulative tokens used: ${fmt(meter.used)}, compared with ${fmt(meter.naive_total)} without context reduction.`} />
       </div>
       <p className="muted mt-1 text-xs font-semibold">

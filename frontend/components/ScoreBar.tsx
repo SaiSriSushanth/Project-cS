@@ -1,8 +1,8 @@
 export const COMPONENTS = [
-  { key: "prompt_quality", label: "Prompt quality", short: "Prompt", max: 40, cls: "c-pq", block: "tile-tangerine" },
-  { key: "prompt_improvement", label: "Prompt improvement", short: "Improvement", max: 10, cls: "c-pi", block: "tile-sun" },
-  { key: "test_cases", label: "Test cases", short: "Tests", max: 30, cls: "c-tc", block: "tile-teal" },
-  { key: "debug", label: "Debug test cases", short: "Debug", max: 20, cls: "c-db", block: "tile-bubble" },
+  { key: "prompt_quality", label: "Prompt quality", short: "Prompt", max: 40, cls: "c-pq", block: "tile-pq" },
+  { key: "prompt_improvement", label: "Prompt improvement", short: "Improvement", max: 10, cls: "c-pi", block: "tile-pi" },
+  { key: "test_cases", label: "Test cases", short: "Tests", max: 30, cls: "c-tc", block: "tile-tc" },
+  { key: "debug", label: "Debug test cases", short: "Debug", max: 20, cls: "c-db", block: "tile-db" },
 ] as const;
 
 export const compMeta = (key: string) => COMPONENTS.find((c) => c.key === key) ?? COMPONENTS[0];

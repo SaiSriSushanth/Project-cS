@@ -49,7 +49,7 @@ export default function ReviewPage() {
   const load = useCallback(() => api.get<Review>(`/api/review/${id}`).then((d) => { setData(d); setCodeN((n) => n ?? d.versions.at(-1)?.n ?? null); }).catch((e) => setError(e.message)), [id]);
   useEffect(() => { load(); }, [load]);
 
-  if (error) return <div role="alert" className="tile tile-bubble p-5 font-semibold">{error}</div>;
+  if (error) return <div role="alert" className="tile tile-rose-soft px-5 pb-5 pt-6">{error}</div>;
   if (!data) return <div className="skeleton" role="status">Loading the scorecard…</div>;
   const s = data.score;
   const t0 = data.session.started_at;
@@ -60,8 +60,8 @@ export default function ReviewPage() {
     <>
       <PageHead
         title={data.session.candidate_name}
-        meta={<><span className="sticker">{data.session.persona ?? data.session.challenge_id}</span><span className="sticker white">{data.session.status}</span></>}
-        actions={<><Link className="btn secondary" href="/scorecards">All scorecards</Link><a className="btn hot" href={`${API}/api/export.xlsx?ids=${data.session.id}`}>{icons.download}Export to Excel</a></>}
+        meta={<><span className="badge">{data.session.persona ?? data.session.challenge_id}</span><span className="badge neutral">{data.session.status}</span></>}
+        actions={<><Link className="btn secondary" href="/scorecards">All scorecards</Link><a className="btn primary" href={`${API}/api/export.xlsx?ids=${data.session.id}`}>{icons.download}Export to Excel</a></>}
       />
       {!s && <div className="empty">This session is still in progress. The scorecard appears after it is submitted.</div>}
       {s && (
@@ -70,7 +70,7 @@ export default function ReviewPage() {
           <section className="tile tile-ink mesh grain relative overflow-hidden p-6 md:col-span-5" aria-labelledby="tot-h">
             <div className="relative z-10">
               <h2 id="tot-h" className="text-white">Total score</h2>
-              <div className="mega mt-2 text-lime"><CountUp value={s.total} decimals={1} /></div>
+              <div className="mega mt-2 text-signal"><CountUp value={s.total} decimals={1} /></div>
               <p className="muted text-sm font-semibold">out of 100. {s.judge_mode}.</p>
               <div className="mt-4 flex flex-col gap-2.5">
                 {s.components.map((c) => (
@@ -86,14 +86,14 @@ export default function ReviewPage() {
 
           <div className="grid grid-cols-2 gap-4 md:col-span-7 md:gap-5">
             <Reveal className="col-span-2 sm:col-span-1">
-              <div className="tile tile-teal h-full p-5">
+              <div className="tile tile-teal-soft h-full px-5 pb-5 pt-6">
                 <h2>Token use</h2>
                 <div className="num mt-3 text-[2.6rem]"><CountUp value={s.efficiency.tokens_used} /></div>
                 <p className="text-sm font-semibold">tokens over {s.efficiency.requests} requests, {Math.round(s.efficiency.saved_pct * 100)}% less than without context reduction. {s.efficiency.points_per_1k ?? "n/a"} points per 1k tokens, ${data.meter.cost_usd.toFixed(4)}.</p>
               </div>
             </Reveal>
             <Reveal className="col-span-2 sm:col-span-1" delay={0.05}>
-              <div className="tile tile-bubble h-full p-5">
+              <div className="tile tile-rose-soft h-full px-5 pb-5 pt-6">
                 <h2>Injected bug</h2>
                 {data.bug ? (
                   <>
@@ -111,7 +111,7 @@ export default function ReviewPage() {
                   <ul className="mt-2">
                     {data.integrity.map((f, i) => (
                       <li key={i} className="rowline flex items-center gap-2 py-1.5 text-sm">
-                        <span className={`sticker flat ${f.severity === "high" ? "bubble" : f.severity === "warn" ? "sun" : "white"}`}>{f.severity === "high" ? "Needs review" : f.severity === "warn" ? "Worth a look" : "Note"}</span>
+                        <span className={`badge ${f.severity === "high" ? "rose" : f.severity === "warn" ? "amber" : "neutral"}`}>{f.severity === "high" ? "Needs review" : f.severity === "warn" ? "Worth a look" : "Note"}</span>
                         <span className="min-w-0 font-semibold">{f.detail}</span>
                       </li>
                     ))}
@@ -130,17 +130,17 @@ export default function ReviewPage() {
               <ol className="mt-3 flex flex-col gap-4">
                 {s.prompt_marks.map((m) => (
                   <li key={m.n} className="grid grid-cols-[2.4rem_minmax(0,1fr)] gap-3">
-                    <span className="grid size-10 place-items-center rounded-full border-2 border-ink bg-tangerine font-display text-lg font-extrabold">{m.n}</span>
+                    <span className="num grid size-9 place-items-center bg-ink text-base text-white">{m.n}</span>
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2 text-sm font-bold">
                         {m.kind === "first" ? "First build prompt" : m.kind === "debug" ? "Debugging" : "Refinement"}
                         <span className="tagline">quality {Math.round(m.quality * 100)}%</span>
-                        {m.lost >= 0.5 && <span className="sticker bubble">−{m.lost} points</span>}
-                        {m.notes.length === 0 && m.lost < 0.5 && <span className="sticker">Clear and lean</span>}
+                        {m.lost >= 0.5 && <span className="badge rose">−{m.lost} points</span>}
+                        {m.notes.length === 0 && m.lost < 0.5 && <span className="badge teal">Clear and lean</span>}
                       </div>
                       <div className="prompt-text mt-2">{m.text}</div>
                       {m.notes.length > 0 && (
-                        <ul className="mt-2 flex flex-wrap gap-1.5">{m.notes.map((n) => <li key={n} className="rounded-full bg-bubble/40 px-2.5 py-0.5 text-xs font-bold">{n}</li>)}</ul>
+                        <ul className="mt-2 flex flex-wrap gap-1.5">{m.notes.map((n) => <li key={n} className="border-l-2 border-rose bg-rose-soft px-2 py-0.5 text-xs font-medium text-[#8f1d34]">{n}</li>)}</ul>
                       )}
                       {m.judge_evidence && <p className="mt-1 text-xs font-semibold text-muted">Judge: {m.judge_evidence}</p>}
                       <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 sm:grid-cols-5" aria-label="Dimension scores">
@@ -216,7 +216,7 @@ function ComponentBlock({ c, sid, onSaved }: { c: Component; sid: string; onSave
   return (
     <div className="rowline py-3">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="flex items-center gap-2"><i className={`inline-block size-3 rounded-full border-2 border-ink ${meta?.cls}`} aria-hidden />{c.label}</h3>
+        <h3 className="flex items-center gap-2"><i className={`inline-block size-3 ${meta?.cls}`} aria-hidden />{c.label}</h3>
         <span className="num text-2xl">{c.points}<span className="ml-0.5 text-sm text-muted">/{c.max}</span></span>
       </div>
       <p className="mt-0.5 text-xs font-semibold text-muted">{c.reason}</p>
@@ -237,7 +237,7 @@ function ComponentBlock({ c, sid, onSaved }: { c: Component; sid: string; onSave
           <label className="block"><span className="lbl">Points (0 to {c.max})</span><input className="field sm" type="number" min={0} max={c.max} step={0.5} value={points} onChange={(e) => setPoints(e.target.value)} /></label>
           <label className="block"><span className="lbl">Your name</span><input className="field sm" value={reviewer} onChange={(e) => setReviewer(e.target.value)} /></label>
           <label className="col-span-2 block"><span className="lbl">Reason (kept in the audit log)</span><input className="field sm" value={reason} onChange={(e) => setReason(e.target.value)} required minLength={10} /></label>
-          {err && <div role="alert" className="col-span-2 rounded-2xl bg-bubble px-3 py-2 text-sm font-semibold">{err}</div>}
+          {err && <div role="alert" className="col-span-2 border-l-[3px] border-rose bg-rose-soft px-3 py-2 text-sm">{err}</div>}
           <div className="col-span-2"><button className="btn sm" type="submit">Save override</button></div>
         </form>
       )}

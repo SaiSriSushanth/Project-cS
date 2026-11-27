@@ -6,9 +6,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PageHead } from "@/components/PageHead";
 import { compMeta } from "@/components/ScoreBar";
 import { TokenRail } from "@/components/TokenRail";
-import { CountUp, Toast, burst, useToast } from "@/components/fx";
+import { CountUp, Toast, useToast } from "@/components/fx";
 import { icons } from "@/components/icons";
 import { api, fmt, type Estimate, type PromptRow, type Run, type SessionState } from "@/lib/api";
+import { mono } from "@/lib/fonts";
 
 const Editor = dynamic(() => import("@monaco-editor/react"), { ssr: false, loading: () => <div className="skeleton px-4">Loading editor…</div> });
 const SOURCE_LABEL: Record<string, string> = { seed: "Starter", ai: "Assistant", manual: "Your edit", regression: "Regression introduced" };
@@ -29,7 +30,7 @@ function Reply({ p }: { p: PromptRow }) {
   return (
     <div className="msg bot">
       <div className="mb-1 flex flex-wrap items-center gap-1.5">
-        {hasCode && <span className="sticker">{p.code_version ? `Code v${p.code_version} is in the editor` : "Code unchanged"}</span>}
+        {hasCode && <span className="badge">{p.code_version ? `Code v${p.code_version} is in the editor` : "Code unchanged"}</span>}
         <span className="tagline">Written by AI</span>
       </div>
       {bullets.length > 0 && <ul>{bullets.map((b, i) => <li key={i}>{b.replace(/`/g, "")}</li>)}</ul>}
@@ -159,10 +160,6 @@ export default function Workspace() {
       await flushSave();
       const r = await api.post<{ run: Run; bug: SessionState["bug"]; state: SessionState }>(`/api/sessions/${id}/run`);
       setState(r.state); setCode(r.state.code);
-      if (r.run.public_total && r.run.public_passed === r.run.public_total) {
-        const b = runBtn.current?.getBoundingClientRect();
-        burst(b ? b.left + b.width / 2 : undefined, b ? b.top + b.height / 2 : undefined);
-      }
       if (r.bug) { setWiggle((n) => n + 1); showToast("All public tests passed. Now a regression has been slipped in: find it and fix it."); }
     } catch (e) { showToast((e as Error).message); }
     finally { setRunning(false); }
@@ -184,7 +181,7 @@ export default function Workspace() {
   const runIsCurrent = Boolean(lastRun && state && lastRun.code_version === state.code_version);
   const phaseSteps = useMemo(() => [{ k: "build", label: "Build" }, { k: "debug", label: "Debug" }, { k: "done", label: "Submitted" }], []);
 
-  if (error) return <div role="alert" className="tile tile-bubble flex flex-wrap items-center gap-3 p-5 font-semibold">{error}<Link href="/" className="btn sm">Back to start</Link></div>;
+  if (error) return <div role="alert" className="tile tile-rose-soft flex flex-wrap items-center gap-3 p-5 font-semibold">{error}<Link href="/" className="btn sm">Back to start</Link></div>;
   if (!state) return <div className="skeleton" role="status">Opening your workspace…</div>;
 
   const ch = state.challenge;
@@ -198,7 +195,7 @@ export default function Workspace() {
         title={ch.title}
         meta={
           <>
-            <span className={`sticker ${active && remaining < 300 ? "bubble" : "white"}`} aria-live="off">
+            <span className={`timer ${active && remaining < 300 ? "urgent" : ""}`} aria-live="off">
               {active ? `${mm}:${String(ss).padStart(2, "0")} left` : state.session.status === "expired" ? "Time is up" : "Submitted"}
             </span>
             <span className="flex flex-wrap gap-1.5" aria-label="Progress">
@@ -211,7 +208,7 @@ export default function Workspace() {
         actions={active && (
           <>
             <button ref={runBtn} className="btn secondary" onClick={run} disabled={running}>{icons.play}{running ? "Running…" : "Run tests"}</button>
-            <button className={`btn ${confirmSubmit ? "lime" : "hot"}`} onClick={submit}>{confirmSubmit ? "Click again to submit" : "Submit"}</button>
+            <button className={`btn ${confirmSubmit ? "signal" : "primary"}`} onClick={submit}>{confirmSubmit ? "Click again to submit" : "Submit"}</button>
           </>
         )}
       />
@@ -219,8 +216,8 @@ export default function Workspace() {
       {!active && state.score && <ResultBanner state={state} />}
 
       {state.bug && active && (
-        <div role="alert" className="tile tile-bubble mb-4 flex flex-wrap items-center gap-3 px-5 py-3">
-          <span className="sticker ink">Regression</span>
+        <div role="alert" className="tile tile-rose-soft mb-4 flex flex-wrap items-center gap-3 px-5 pb-3 pt-4">
+          <span className="badge rose">Regression</span>
           <p className="min-w-0 flex-1 font-semibold">{state.bug.description} {state.bug.broken_public} public test{state.bug.broken_public === 1 ? "" : "s"} now fail{state.bug.broken_public === 1 ? "s" : ""}. Earlier versions are locked while you debug.</p>
         </div>
       )}
@@ -240,14 +237,14 @@ export default function Workspace() {
               <span className="tagline">{ch.language}</span><span className="tagline">{ch.public_tests.length} public tests</span><span className="tagline">{ch.hidden_test_count} hidden at submit</span>
             </div>
             <div className="mt-3 min-h-0 flex-1 overflow-y-auto pr-1 text-[.9rem]">
-              <p>{ch.statement.split(/(`[^`]+`)/).map((s, i) => s.startsWith("`") ? <code key={i} className="bg-sun/50 px-1">{s.slice(1, -1)}</code> : s)}</p>
+              <p>{ch.statement.split(/(`[^`]+`)/).map((s, i) => s.startsWith("`") ? <code key={i} className="bg-brand-soft px-1 text-brand">{s.slice(1, -1)}</code> : s)}</p>
               <h3 className="mt-4 text-sm">Signature</h3>
               <code className="mt-1 block overflow-x-auto whitespace-nowrap bg-bg px-2.5 py-1.5">{ch.signature}</code>
               <h3 className="mt-4 text-sm">Public examples</h3>
               <ul className="mt-1 flex flex-col gap-1">
                 {ch.public_tests.map((t) => (
                   <li key={t.id} className="mono bg-bg px-2.5 py-1.5">
-                    <span className="block text-[11px] font-bold text-muted">{t.name}</span>
+                    <span className="block font-sans text-[11px] font-semibold text-muted">{t.name}</span>
                     <span className="block overflow-x-auto whitespace-nowrap">{ch.function_name}({t.args.map((a) => JSON.stringify(a)).join(", ")}) → {JSON.stringify(t.expected)}</span>
                   </li>
                 ))}
@@ -255,7 +252,7 @@ export default function Workspace() {
             </div>
           </section>
         ) : (
-          <button className="card flex items-center justify-center gap-2 px-4 py-2 font-display text-sm font-extrabold hover:bg-sun lg:[contain:size] lg:flex-col lg:px-0 lg:py-4"
+          <button className="card flex items-center justify-center gap-2 px-4 py-2 font-display text-sm font-bold hover:bg-brand-soft lg:[contain:size] lg:flex-col lg:px-0 lg:py-4"
                   onClick={() => setShowTask(true)} aria-expanded={false} aria-controls="task-panel" title="Show the task">
             <span aria-hidden>»</span>
             <span className="lg:[writing-mode:vertical-rl] lg:rotate-180">The task</span>
@@ -281,7 +278,7 @@ export default function Workspace() {
         <div className={viewing ? "grid gap-3 lg:grid-cols-2" : ""}>
           <div className="editor-wrap">
             <Editor height="440px" language="python" value={code} onChange={onCode}
-                    options={{ readOnly: !active, minimap: { enabled: false }, fontSize: 13.5, fontFamily: "JetBrains Mono, Consolas, monospace",
+                    options={{ readOnly: !active, minimap: { enabled: false }, fontSize: 13.5, fontFamily: `${mono.style.fontFamily}, Consolas, monospace`,
                                scrollBeyondLastLine: false, wordWrap: "on", lineNumbersMinChars: 3, padding: { top: 10 }, tabSize: 4, automaticLayout: true }} />
           </div>
           {viewing && viewing.code !== null && (
@@ -333,7 +330,7 @@ export default function Workspace() {
               ) : <span className="text-xs font-bold text-muted">Ctrl+Enter sends. Hover the bar on the right for your token budget.</span>}
               {shownEst?.hints.map((h) => <div key={h.id} className={`hint ${h.severity}`}><i aria-hidden /><span>{h.text}{h.saving ? ` Saves about ${fmt(h.saving)} tokens.` : ""}</span></div>)}
               {shownEst?.compressed && (
-                <div className="flex flex-wrap items-center gap-2 bg-lime px-3 py-1.5 text-sm font-semibold">
+                <div className="flex flex-wrap items-center gap-2 border-l-[3px] border-teal bg-teal-soft px-3 py-1.5 text-sm">
                   <span className="min-w-0 flex-1">A shorter version keeps the meaning and saves {fmt(shownEst.compressed.saving)} tokens.</span>
                   <button className="btn sm" onClick={() => setDraft(shownEst.compressed!.text)}>Use it</button>
                 </div>
@@ -342,7 +339,7 @@ export default function Workspace() {
           )}
         </section>
 
-        <section className={`tile ${allPass ? "tile-teal" : lastRun ? "tile-sun" : "tile-lime"} flex flex-col p-4`} aria-labelledby="tests-h">
+        <section className={`tile ${allPass ? "tile-teal-soft" : lastRun ? "tile-amber-soft" : "tile-neutral"} flex flex-col px-4 pb-4 pt-5`} aria-labelledby="tests-h">
           <div className="flex flex-wrap items-end justify-between gap-2">
             <div>
               <h2 id="tests-h" className="text-base">Public tests</h2>
@@ -375,9 +372,9 @@ function ResultBanner({ state }: { state: SessionState }) {
       <div className="tile tile-ink mesh grain relative overflow-hidden p-6 md:col-span-2">
         <div className="relative z-10">
           <h2 id="res-h" className="text-white">Your result</h2>
-          <div className="mega mt-3 text-lime"><CountUp value={s.total} decimals={1} /></div>
+          <div className="mega mt-3 text-signal"><CountUp value={s.total} decimals={1} /></div>
           <p className="muted mt-1 text-sm font-semibold">out of 100. {state.session.status === "expired" ? "Time ran out, so your latest code was submitted." : "Submitted."}</p>
-          <Link className="btn lime mt-4" href={`/review/${state.session.id}`}>Open the scorecard</Link>
+          <Link className="btn signal mt-4" href={`/review/${state.session.id}`}>Open the scorecard</Link>
         </div>
       </div>
       <div className="grid grid-cols-2 gap-4 md:col-span-4">

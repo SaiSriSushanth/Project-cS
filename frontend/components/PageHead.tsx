@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-/** Page title row: big tight display title, optional stickers beside it, actions on the right. */
+/** Page title row: display title, optional badges beside it, actions on the right. */
 export function PageHead({ title, meta, actions }: { title: string; meta?: ReactNode; actions?: ReactNode }) {
   return (
     <header className="mb-5 flex flex-wrap items-end gap-x-4 gap-y-3">

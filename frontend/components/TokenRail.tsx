@@ -10,7 +10,7 @@ export function TokenRail({ meter, pendingTokens = 0 }: { meter: Meter; pendingT
   const [pinned, setPinned] = useState(false);
   const pct = Math.min(1, meter.pct);
   const pending = Math.min(1 - pct, pendingTokens / meter.budget);
-  const fill = meter.level === "high" ? "var(--tangerine)" : meter.level === "warn" ? "var(--sun)" : "var(--lime)";
+  const fill = meter.level === "high" ? "var(--rose)" : meter.level === "warn" ? "var(--amber)" : "var(--signal)";
   return (
     <aside className="rail" data-pinned={pinned} aria-label="Token budget">
       <div className="rail-panel" id="token-panel">

@@ -4,8 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { fmt, initials, type Scorecard } from "@/lib/api";
 
 const M = { l: 40, r: 20, t: 14, b: 36 };
-const DOTS = ["var(--tangerine)", "var(--teal)", "var(--sun)", "var(--bubble)", "#ffffff"];
-const ZONE = "rgb(215 255 63 / .35)";
+const DOTS = ["var(--brand)", "var(--teal)", "var(--amber)", "var(--rose)", "#ffffff"];
+const ZONE = "rgb(35 71 217 / .07)";
 
 /** Correctness (score) against AI usage (tokens). Up and to the left is better. */
 export function Scatter({ cards, height = 360 }: { cards: Scorecard[]; height?: number }) {
@@ -37,7 +37,7 @@ export function Scatter({ cards, height = 360 }: { cards: Scorecard[]; height?: 
     <div className="chart" ref={wrap}>
       <div className="key" style={{ marginBottom: 6 }} aria-hidden>
         <span><i style={{ background: ZONE }} />Correct and economical: 70+ points, fewer tokens than the median</span>
-        <span><i style={{ background: "var(--ink)" }} />Most points per token</span>
+        <span><i style={{ background: "var(--signal)" }} />Most points per token</span>
       </div>
       <svg viewBox={`0 0 ${w} ${height}`} height={height} role="img" className="scatter"
            aria-label={`Score against tokens used for ${pts.length} candidates. Most efficient: ${best.candidate_name}, ${best.total} points with ${fmt(best.tokens.used)} tokens.`}>
@@ -53,7 +53,7 @@ export function Scatter({ cards, height = 360 }: { cards: Scorecard[]; height?: 
           <g key={c.id} tabIndex={0} role="link" aria-label={`${c.candidate_name}: ${c.total} points, ${fmt(c.tokens.used)} tokens`}
              onPointerEnter={() => setHover(c.id)} onPointerLeave={() => setHover(null)} onFocus={() => setHover(c.id)} onBlur={() => setHover(null)}
              onClick={() => router.push(`/review/${c.id}`)} onKeyDown={(e) => { if (e.key === "Enter") router.push(`/review/${c.id}`); }} style={{ cursor: "pointer", outline: "none" }}>
-            <circle cx={X(c.tokens.used)} cy={Y(c.total!)} r="9" fill={c.id === best.id ? "var(--ink)" : DOTS[i % DOTS.length]} stroke="var(--ink)" strokeWidth="2"
+            <circle cx={X(c.tokens.used)} cy={Y(c.total!)} r="8" fill={c.id === best.id ? "var(--signal)" : DOTS[i % DOTS.length]} stroke="var(--ink)" strokeWidth="1.5"
  />
             <text x={X(c.tokens.used) + 16} y={Y(c.total!) + 5} className="lbl">{initials(c.candidate_name)}</text>
           </g>

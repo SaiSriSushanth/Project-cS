@@ -23,7 +23,7 @@ const BLANK: Full = {
   reference_solution: "def solve(x):\n    return x\n",
   known_bug: { find: "", replace: "", description: "" },
 };
-const RUBRIC = [["prompt_quality", "Prompt quality", "bg-tangerine"], ["prompt_improvement", "Improvement", "bg-sun"], ["test_cases", "Test cases", "bg-teal"], ["debug", "Debugging", "bg-bubble"]] as const;
+const RUBRIC = [["prompt_quality", "Prompt quality", "tile-pq"], ["prompt_improvement", "Improvement", "tile-pi"], ["test_cases", "Test cases", "tile-tc"], ["debug", "Debugging", "tile-db"]] as const;
 const toRows = (t: Test[]): Row[] => t.map((x) => ({ ...x, argsText: JSON.stringify(x.args), expectedText: JSON.stringify(x.expected) }));
 
 export default function Studio() {
@@ -74,9 +74,9 @@ export default function Studio() {
 
   return (
     <>
-      <PageHead title="Challenge studio" meta={<span className="sticker teal">Admin</span>} actions={<button className="btn hot" onClick={startNew}>New challenge</button>} />
+      <PageHead title="Challenge studio" meta={<span className="badge neutral">Admin</span>} actions={<button className="btn primary" onClick={startNew}>New challenge</button>} />
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[300px_minmax(0,1fr)] lg:gap-5">
-        <aside className="tile tile-teal h-fit p-5" aria-label="Challenges">
+        <aside className="tile tile-neutral h-fit px-5 pb-5 pt-6" aria-label="Challenges">
           <h2>Challenges</h2>
           {!list && <div className="skeleton py-3">Loading…</div>}
           <div className="mt-3 flex flex-col gap-2">
@@ -84,7 +84,7 @@ export default function Studio() {
               const on = form?.id === c.id;
               return (
                 <button key={c.id} onClick={() => open(c.id)} aria-pressed={on}
-                        className={`rounded-[18px] px-3.5 py-2.5 text-left transition-transform hover:-translate-y-0.5 ${on ? "bg-ink text-white" : "bg-white/70"}`}>
+                        className={`px-3.5 py-2.5 text-left transition-colors ${on ? "bg-ink text-white shadow-[inset_3px_0_0_var(--signal)]" : "bg-bg hover:bg-brand-soft"}`}>
                   <span className="block font-display font-extrabold tracking-tight">{c.title}</span>
                   <span className={`block text-xs font-semibold ${on ? "text-white/75" : "text-ink/70"}`}>{c.time_limit_min} min, {fmt(c.token_budget)} tokens, {c.public_tests.length}+{c.hidden_test_count} tests</span>
                 </button>
@@ -116,13 +116,13 @@ export default function Studio() {
 
               <div className="mt-6 flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-lg">Scoring rubric</h3>
-                <span className={`sticker ${rubricSum !== 100 ? "bubble" : ""}`} aria-live="polite">{rubricSum}/100{rubricSum !== 100 ? ", must total 100" : ""}</span>
+                <span className={`badge ${rubricSum !== 100 ? "rose" : "teal"}`} aria-live="polite">{rubricSum}/100{rubricSum !== 100 ? ", must total 100" : ""}</span>
               </div>
               <div className="mt-2 grid grid-cols-2 gap-3 md:grid-cols-5">
                 {RUBRIC.map(([k, l, bg]) => (
-                  <label key={k} className={`rounded-[18px] p-3 ${bg}`}><span className="lbl">{l}</span><input className="field sm" type="number" min={0} max={100} value={form.rubric[k]} onChange={(e) => setR(k, Number(e.target.value))} /></label>
+                  <label key={k} className={`tile ${bg} px-3 pb-3 pt-4`}><span className="lbl">{l}</span><input className="field sm" type="number" min={0} max={100} value={form.rubric[k]} onChange={(e) => setR(k, Number(e.target.value))} /></label>
                 ))}
-                <label className="rounded-[18px] bg-bg p-3"><span className="lbl">Hidden test weight</span><input className="field sm" type="number" min={1} max={5} step={0.5} value={form.rubric.hidden_weight} onChange={(e) => setR("hidden_weight", Number(e.target.value))} /></label>
+                <label className="tile tile-neutral px-3 pb-3 pt-4"><span className="lbl">Hidden test weight</span><input className="field sm" type="number" min={1} max={5} step={0.5} value={form.rubric.hidden_weight} onChange={(e) => setR("hidden_weight", Number(e.target.value))} /></label>
               </div>
 
               <h3 className="mt-6 text-lg">Tests</h3>
@@ -151,7 +151,7 @@ export default function Studio() {
 
               <label className="mt-6 block"><span className="lbl">Reference solution</span><textarea className="field mono" rows={9} value={form.reference_solution} onChange={(e) => set("reference_solution", e.target.value)} spellCheck={false} /></label>
 
-              <div className="mt-6 rounded-[22px] bg-bubble/35 p-4">
+              <div className="tile tile-rose-soft mt-6 px-4 pb-4 pt-5">
                 <h3 className="text-lg">Fallback bug</h3>
                 <p className="text-sm font-semibold">The bug is normally a small seeded mutation of the candidate&apos;s own code. If no mutation breaks a public test, this text replacement is used instead.</p>
                 <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -161,8 +161,8 @@ export default function Studio() {
                 </div>
               </div>
 
-              {err && <div role="alert" className="mt-4 rounded-2xl bg-bubble px-3 py-2 text-sm font-semibold">{err}</div>}
-              <button className="btn hot mt-5" type="submit" disabled={saving || rubricSum !== 100}>{saving ? "Checking the reference…" : "Save and validate"}</button>
+              {err && <div role="alert" className="mt-4 border-l-[3px] border-rose bg-rose-soft px-3 py-2 text-sm">{err}</div>}
+              <button className="btn primary mt-5" type="submit" disabled={saving || rubricSum !== 100}>{saving ? "Checking the reference…" : "Save and validate"}</button>
             </form>
           )}
         </div>

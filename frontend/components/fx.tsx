@@ -54,7 +54,7 @@ export function Marquee({ items, className }: { items: string[]; className?: str
   return <div className={`marquee ${className ?? ""}`}>{row}{row}</div>;
 }
 
-const COLORS = ["#ff5a1f", "#ffd23f", "#0fb5a6", "#ff8cc6", "#d7ff3f"];
+const COLORS = ["#2347d9", "#e0a030", "#0f9f8a", "#d64f68", "#9db3ff"];
 /** Confetti from a point. Used once: when every public test passes. Skips under reduced motion. */
 export function burst(x = innerWidth / 2, y = innerHeight / 2, count = 34) {
   if (typeof document === "undefined" || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
