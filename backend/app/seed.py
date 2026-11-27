@@ -186,6 +186,22 @@ MOCK_GENERATORS: dict[str, Callable[[set[str]], str]] = {
 
 
 def seed_challenges() -> list[dict]:
+    from .problem_bank import bank  # imports DEFAULT_RUBRIC from here
+    return _originals() + bank()
+
+
+# difficulty of the three original challenges (1-10)
+ORIGINAL_DIFFICULTY = {"balanced-brackets": 3, "top-k-words": 4, "merge-intervals": 5}
+
+
+def _originals() -> list[dict]:
+    chs = _original_list()
+    for ch in chs:
+        ch["difficulty"] = ORIGINAL_DIFFICULTY[ch["id"]]
+    return chs
+
+
+def _original_list() -> list[dict]:
     return [
         {
             "id": "merge-intervals",

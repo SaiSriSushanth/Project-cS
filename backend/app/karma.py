@@ -15,7 +15,16 @@ if TYPE_CHECKING:
     from .service import Service
 
 LIKE_KARMA = 1
-SOLVE_KARMA = 10
+SOLVE_KARMA_PER_STAR = 10  # solving a 1-star problem earns 10, a 10-star problem 100
+COMMUNITY_MAX_STARS = 5     # creators rate their own problems, so community problems pay at most 5 stars
+
+
+def solve_karma(challenge: dict) -> int:
+    from .service import difficulty_of
+    stars = difficulty_of(challenge)
+    if (challenge.get("creator") or {}).get("role") not in (None, "admin", "evaluator"):
+        stars = min(stars, COMMUNITY_MAX_STARS)  # stops two accounts minting karma with an easy "10-star" problem
+    return stars * SOLVE_KARMA_PER_STAR
 GIFT_MIN, GIFT_MAX = 5, 100
 PROBLEM_THRESHOLD = 500
 
@@ -51,8 +60,8 @@ def on_like(svc: "Service", liker: "User", author_id: str, post_id: str, liked: 
 
 
 def on_solve(svc: "Service", user_id: str | None, challenge: dict) -> int:
-    """+SOLVE_KARMA the first time someone passes every test (public and hidden) of a problem.
-    Not for solving your own problem; repeat solves of the same problem earn nothing. Returns karma awarded."""
+    """Karma (10 per star of difficulty) the first time someone passes every test, public and hidden, of a
+    problem. Not for solving your own problem; repeat solves earn nothing. Returns karma awarded."""
     creator = (challenge.get("creator") or {}).get("id")
     if not user_id or user_id == creator:
         return 0
@@ -60,8 +69,9 @@ def on_solve(svc: "Service", user_id: str | None, challenge: dict) -> int:
         if c.execute("SELECT 1 AS x FROM karma_events WHERE user_id=? AND challenge_id=? AND kind='solve'",
                      (user_id, challenge["id"])).fetchone():
             return 0
-        _add(svc, c, user_id, SOLVE_KARMA, "solve", None, None, challenge["id"])
-    return SOLVE_KARMA
+        amount = solve_karma(challenge)
+        _add(svc, c, user_id, amount, "solve", None, None, challenge["id"])
+    return amount
 
 
 def gift(svc: "Service", giver: "User", post_id: str, amount: int) -> dict:
@@ -99,7 +109,7 @@ def summary(svc: "Service", user: "User", limit: int = 25) -> dict:
     bal = balance(svc, user.id)
     return {
         "balance": bal, "threshold": PROBLEM_THRESHOLD, "can_post_problems": user.is_staff or bal >= PROBLEM_THRESHOLD,
-        "exempt": user.is_staff, "like_value": LIKE_KARMA, "solve_value": SOLVE_KARMA, "gift_min": GIFT_MIN, "gift_max": GIFT_MAX,
+        "exempt": user.is_staff, "like_value": LIKE_KARMA, "solve_per_star": SOLVE_KARMA_PER_STAR, "community_max_stars": COMMUNITY_MAX_STARS, "gift_min": GIFT_MIN, "gift_max": GIFT_MAX,
         "from_likes": int(earned["likes"]), "from_solves": int(earned["solves"]), "from_gifts": int(earned["gifts"]),
         "gifted_away": int(earned["sent"]),
         "history": [{"amount": r["amount"], "kind": r["kind"], "from_name": r["from_name"], "post_id": r["post_id"],

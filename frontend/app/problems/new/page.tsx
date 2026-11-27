@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { AccessCodeField } from "@/components/AccessCodeField";
+import { DifficultyField } from "@/components/Difficulty";
 import { useAuth } from "@/components/Auth";
 import { PageHead } from "@/components/PageHead";
 import { icons } from "@/components/icons";
@@ -15,7 +16,7 @@ export default function NewProblem() {
   const router = useRouter();
   const [gate, setGate] = useState<ProblemList | null>(null);
   const [f, setF] = useState({ title: "", summary: "", statement: "", function_name: "", signature: "def solve(x: int) -> int",
-                                time_limit_min: 40, token_budget: 10000, reference_solution: "def solve(x):\n    return x\n", access_code: "" });
+                                time_limit_min: 40, token_budget: 10000, difficulty: 3, reference_solution: "def solve(x):\n    return x\n", access_code: "" });
   const { me } = useAuth();
   const [rows, setRows] = useState<Row[]>([{ ...EMPTY, name: "example" }, { ...EMPTY, name: "edge case", visibility: "hidden" }]);
   const [busy, setBusy] = useState(false);
@@ -55,7 +56,7 @@ export default function NewProblem() {
     <>
       <PageHead title="Post a problem" actions={<Link className="btn secondary" href="/problems">Cancel</Link>} />
       <form className="card grid gap-5 p-5 md:p-6" onSubmit={submit}>
-        <p className="border-l-[3px] border-brand bg-brand-soft px-3 py-2 text-sm">Your reference solution is run against every test before the problem is published. If any test fails, nothing is posted. Hidden tests are never shown to candidates or the assistant.</p>
+        <p className="border-l-[3px] border-brand bg-brand-soft px-3 py-2 text-sm">Your reference solution is run against every test before the problem is published. If any test fails, nothing is posted. Hidden tests are never shown to candidates or the assistant. Rate the difficulty honestly: solvers earn 10 karma per star, counting up to 5 stars for community problems.</p>
         <div className="grid gap-3 sm:grid-cols-2">
           <label><span className="lbl">Title</span><input className="field" required maxLength={80} value={f.title} onChange={(e) => set("title", e.target.value)} /></label>
           <label><span className="lbl">One-line summary</span><input className="field" maxLength={200} value={f.summary} onChange={(e) => set("summary", e.target.value)} /></label>
@@ -66,6 +67,7 @@ export default function NewProblem() {
           <label className="sm:col-span-3"><span className="lbl">Signature</span><input className="field mono" required value={f.signature} onChange={(e) => set("signature", e.target.value)} /></label>
           <label><span className="lbl">Time limit (minutes)</span><input className="field" type="number" min={10} max={120} value={f.time_limit_min} onChange={(e) => set("time_limit_min", Number(e.target.value))} /></label>
           <label><span className="lbl">Token budget</span><input className="field" type="number" min={2000} max={30000} step={500} value={f.token_budget} onChange={(e) => set("token_budget", Number(e.target.value))} /></label>
+          <div className="sm:col-span-2"><DifficultyField value={f.difficulty} onChange={(v) => set("difficulty", v)} /></div>
           {me?.is_staff && <div className="sm:col-span-2"><AccessCodeField value={f.access_code} onChange={(v) => set("access_code", v)} /></div>}
         </div>
 

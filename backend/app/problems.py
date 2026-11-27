@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 from . import karma
 from .seed import DEFAULT_RUBRIC
-from .service import ServiceError, is_private, is_removed
+from .service import ServiceError, difficulty_of, is_private, is_removed, parse_difficulty
 
 if TYPE_CHECKING:
     from .auth import User
@@ -49,6 +49,7 @@ def showcase(svc: "Service", user: "User", sort: str = "new", creator: str | Non
             "hidden_tests": sum(t["visibility"] == "hidden" for t in ch["tests"]),
             "creator": {"name": c["name"], "tag": creator_tag(c["role"]), "is_you": c["id"] == user.id},
             "can_delete": can_delete(user, ch),
+            "difficulty": difficulty_of(ch), "solve_karma": karma.solve_karma(ch),
             "created_at": ch.get("created_at", 0),
             "attempts": st.get("attempts", 0), "people": st.get("people", 0),
             "avg_score": round(st["avg_score"], 1) if st.get("avg_score") is not None else None,
@@ -60,7 +61,9 @@ def showcase(svc: "Service", user: "User", sort: str = "new", creator: str | Non
         hit = not needle or any(needle in s.lower() for s in (item["title"], item["summary"], item["creator"]["name"]))
         if hit and creator in (None, "", item["creator"]["tag"]):
             out.append(item)
-    key = {"popular": lambda x: (-x["attempts"], -x["created_at"]), "new": lambda x: -x["created_at"]}.get(sort, lambda x: -x["created_at"])
+    key = {"popular": lambda x: (-x["attempts"], -x["created_at"]), "new": lambda x: -x["created_at"],
+           "easiest": lambda x: (x["difficulty"], x["created_at"]),
+           "hardest": lambda x: (-x["difficulty"], x["created_at"])}.get(sort, lambda x: -x["created_at"])
     out.sort(key=key)
     return {"problems": out, "karma": karma.balance(svc, user.id), "threshold": karma.PROBLEM_THRESHOLD,
             "can_post": karma.can_post_problems(svc, user), "exempt": user.is_staff}
@@ -117,6 +120,7 @@ def create(svc: "Service", user: "User", data: dict[str, Any]) -> dict:
         "language": "python", "supported_languages": ["python"],
         "time_limit_min": max(10, min(int(data.get("time_limit_min") or 40), 120)),
         "token_budget": max(2000, min(int(data.get("token_budget") or 10000), 30000)),
+        "difficulty": parse_difficulty(data.get("difficulty")),
         "rubric": dict(DEFAULT_RUBRIC), "tests": tests, "reference_solution": data["reference_solution"],
         "mock": {"groups": {}},
         "creator": {"id": user.id, "name": user.name or "Anonymous", "role": user.role},

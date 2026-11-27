@@ -3,6 +3,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { DifficultyTag } from "@/components/Difficulty";
 import { PageHead } from "@/components/PageHead";
 import { compMeta } from "@/components/ScoreBar";
 import { TokenRail } from "@/components/TokenRail";
@@ -249,6 +250,7 @@ export default function Workspace() {
               </button>
             </div>
             <div className="mt-2 flex flex-wrap gap-1.5">
+              <DifficultyTag value={ch.difficulty} />
               <span className="tagline">{ch.language}</span><span className="tagline">{ch.public_tests.length} public tests</span><span className="tagline">{ch.hidden_test_count} hidden at submit</span>
             </div>
             <div className="mt-3 min-h-0 flex-1 overflow-y-auto pr-1 text-[.9rem]">

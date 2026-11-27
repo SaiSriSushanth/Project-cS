@@ -42,6 +42,29 @@ def is_private(ch: dict) -> bool:
     return bool(ch.get("access_code"))
 
 
+DEFAULT_DIFFICULTY = 3
+
+
+def difficulty_of(ch: dict) -> int:
+    """1 (easiest) to 10 (hardest)."""
+    try:
+        return max(1, min(10, int(ch.get("difficulty") or DEFAULT_DIFFICULTY)))
+    except (TypeError, ValueError):
+        return DEFAULT_DIFFICULTY
+
+
+def parse_difficulty(v) -> int:
+    if v is None or v == "":
+        return DEFAULT_DIFFICULTY
+    try:
+        d = int(v)
+    except (TypeError, ValueError):
+        raise ServiceError("Difficulty must be a whole number from 1 to 10")
+    if not 1 <= d <= 10 or d != float(v):
+        raise ServiceError("Difficulty must be a whole number from 1 to 10")
+    return d
+
+
 def is_removed(ch: dict) -> bool:
     """Deleted by its creator after people had taken it: kept so their results still open, but it can't be
     listed, found by code or started again."""
@@ -63,11 +86,16 @@ class Service:
 
     # ================================================================ challenges
     def ensure_seeded(self) -> None:
+        existing = {r["id"]: json.loads(r["data"]) for r in self.db.q("SELECT id, data FROM challenges")}
         for i, ch in enumerate(seed.seed_challenges()):
-            if not self.db.one("SELECT id FROM challenges WHERE id=?", (ch["id"],)):
+            have = existing.get(ch["id"])
+            if have is None:
                 # created_at = position, so the built-in challenges always list first, in order
                 self.db.x("INSERT INTO challenges(id, data, created_at, updated_at) VALUES (?,?,?,?) ON CONFLICT(id) DO NOTHING",
                           (ch["id"], json.dumps(ch), i, self.clock()))
+            elif "difficulty" not in have:  # built-ins seeded before difficulty existed
+                self.db.x("UPDATE challenges SET data=? WHERE id=?",
+                          (json.dumps({**have, "difficulty": ch["difficulty"]}), ch["id"]))
 
     def challenge(self, cid: str) -> dict:
         row = self.db.one("SELECT data FROM challenges WHERE id=?", (cid,))
@@ -126,7 +154,7 @@ class Service:
             for other in self.live_challenges():
                 if other["id"] != data["id"] and normalize_code(other.get("access_code")) == code:
                     raise ServiceError("That access code is already used by another problem", 409)
-        data = {**data, "access_code": code or None}
+        data = {**data, "access_code": code or None, "difficulty": parse_difficulty(data.get("difficulty"))}
         run = testrunner.run(data["reference_solution"], data, "all")
         if run["passed"] != run["total"]:
             bad = [t["name"] for t in run["results"] if not t["passed"]]
@@ -155,7 +183,7 @@ class Service:
             "id": ch["id"], "title": ch["title"], "summary": ch.get("summary", ""), "statement": ch["statement"],
             "signature": ch["signature"], "function_name": ch["function_name"], "language": ch.get("language", "python"),
             "supported_languages": ch.get("supported_languages", ["python"]), "time_limit_min": ch["time_limit_min"],
-            "token_budget": ch["token_budget"], "rubric": ch["rubric"],
+            "token_budget": ch["token_budget"], "rubric": ch["rubric"], "difficulty": difficulty_of(ch),
             "creator": ch.get("creator") or {"id": "system", "name": "CodeSavant team", "role": "admin"},
             "private": is_private(ch),
             "public_tests": [{"id": t["id"], "name": t["name"], "args": t["args"], "expected": t["expected"]}

@@ -3,17 +3,19 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { PageHead } from "@/components/PageHead";
 import { SearchBox } from "@/components/SearchBox";
+import { DifficultyTag } from "@/components/Difficulty";
 import { StartChallenge } from "@/components/StartChallenge";
 import { icons } from "@/components/icons";
 import { api, fmt, timeAgo, type ProblemList } from "@/lib/api";
 
+type Sort = "new" | "popular" | "easiest" | "hardest";
 const TAG = { admin: { label: "Admin", cls: "ink" }, user: { label: "User", cls: "teal" } } as const;
 
 export default function Problems() {
   const [data, setData] = useState<ProblemList | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [creator, setCreator] = useState<"" | "admin" | "user">("");
-  const [sort, setSort] = useState<"new" | "popular">("new");
+  const [sort, setSort] = useState<Sort>("new");
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [search, setSearch] = useState("");
@@ -61,8 +63,9 @@ export default function Problems() {
         </div>
         <label className="ml-auto flex items-center gap-2 text-sm">
           <span className="font-semibold">Sort</span>
-          <select className="field sm w-auto" value={sort} onChange={(e) => setSort(e.target.value as "new" | "popular")}>
+          <select className="field sm w-auto" value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
             <option value="new">Newest</option><option value="popular">Most attempted</option>
+            <option value="easiest">Easiest first</option><option value="hardest">Hardest first</option>
           </select>
         </label>
       </div>
@@ -89,9 +92,13 @@ export default function Problems() {
                     <span className={`badge ${tag.cls}`}>{tag.label}</span>
                     <span className="min-w-0 truncate font-semibold">{p.creator.name}</span>
                     {p.creator.is_you && <span className="badge neutral">You</span>}
-                    {p.created_at > 0 && <span className="ml-auto flex-none text-xs text-muted">{timeAgo(p.created_at)}</span>}
+                    <DifficultyTag value={p.difficulty} className="ml-auto flex-none" />
                   </div>
                   <h2 className="mt-4">{p.title}</h2>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-x-2 text-xs">
+                    <span className="font-semibold text-ink2" title="Karma for your first full solve (every public and hidden test)">+{p.solve_karma} karma when solved</span>
+                    {p.created_at > 0 && <span className="text-muted">· {timeAgo(p.created_at)}</span>}
+                  </div>
                   {p.private && (
                     <p className="mt-2 flex flex-wrap items-center gap-2 border-l-[3px] border-ink bg-bg px-2.5 py-1.5 text-xs">
                       <span className="badge ink [&_svg]:size-3.5">{icons.lock}Private</span>

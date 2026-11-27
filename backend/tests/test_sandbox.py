@@ -5,14 +5,20 @@ def test_references_pass_all():
         r = testrunner.run(ch["reference_solution"], ch, "all")
         assert r["passed"] == r["total"], (ch["id"], [x for x in r["results"] if not x["passed"]])
 
+def _with_generator():
+    # only the original three have keyword-driven mock generators; the bank problems use the reference offline
+    chs = [ch for ch in seed.seed_challenges() if ch["id"] in seed.MOCK_GENERATORS]
+    assert len(chs) == 3
+    return chs
+
 def test_mock_full_flags_pass_all():
-    for ch in seed.seed_challenges():
+    for ch in _with_generator():
         code = seed.MOCK_GENERATORS[ch["id"]](set(ch["mock"]["groups"]))
         r = testrunner.run(code, ch, "all")
         assert r["passed"] == r["total"], (ch["id"], [x for x in r["results"] if not x["passed"]])
 
 def test_mock_no_flags_fails_some_public():
-    for ch in seed.seed_challenges():
+    for ch in _with_generator():
         r = testrunner.run(seed.MOCK_GENERATORS[ch["id"]](set()), ch, "public")
         assert r["public_passed"] < r["public_total"], ch["id"]
 

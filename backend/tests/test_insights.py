@@ -1,6 +1,6 @@
 import pytest
 
-from app import insights, personas
+from app import insights, personas, seed
 from app.providers import MockProvider
 from app.service import Service
 
@@ -30,7 +30,7 @@ def play(svc, uid, prompt):
 def test_empty_profile_points_to_first_assessment(svc):
     out = insights.build(svc, "nobody", "n@x.dev", False)
     assert out["has_data"] is False
-    assert len(out["challenges"]) == 3 and all(c["attempts"] == 0 for c in out["challenges"])
+    assert len(out["challenges"]) == len(seed.seed_challenges()) and all(c["attempts"] == 0 for c in out["challenges"])
     assert "first assessment" in out["recommendations"][0]
 
 

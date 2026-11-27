@@ -71,14 +71,14 @@ export type PostSummary = {
 export type Karma = {
   balance: number; threshold: number; can_post_problems: boolean; exempt: boolean; like_value: number;
   gift_min: number; gift_max: number; from_likes: number; from_gifts: number; gifted_away: number;
-  solve_value: number; from_solves: number;
+  solve_per_star: number; community_max_stars: number; from_solves: number;
   history: { amount: number; kind: "like" | "unlike" | "gift_received" | "gift_sent" | "solve"; from_name: string | null; post_id: string | null; challenge: string | null; created_at: number }[];
 };
 export type Problem = {
   id: string; title: string; summary: string; language: string; time_limit_min: number; token_budget: number;
   public_tests: number; hidden_tests: number; creator: { name: string; tag: "admin" | "user"; is_you: boolean };
   created_at: number; attempts: number; people: number; avg_score: number | null; shared_posts: number;
-  private: boolean; access_code: string | null; can_delete: boolean;
+  private: boolean; access_code: string | null; can_delete: boolean; difficulty: number; solve_karma: number;
 };
 export type ProblemList = { problems: Problem[]; karma: number; threshold: number; can_post: boolean; exempt: boolean };
 export type PostDetail = PostSummary & {
@@ -105,7 +105,7 @@ export type Me = { id: string; email: string; name: string; role: "candidate" | 
 export type PublicTest = { id: string; name: string; args: unknown[]; expected: unknown };
 export type Challenge = {
   id: string; title: string; summary: string; statement: string; signature: string; function_name: string;
-  language: string; supported_languages: string[]; time_limit_min: number; token_budget: number;
+  language: string; supported_languages: string[]; time_limit_min: number; token_budget: number; difficulty: number;
   rubric: Record<string, number>; public_tests: PublicTest[]; hidden_test_count: number; private?: boolean;
 };
 export type TestResult = {

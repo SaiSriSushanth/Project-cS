@@ -146,6 +146,13 @@ span.chip { cursor: default; }
 .badge.rose { background: var(--rose-soft); color: #a3203a; border-color: #f2ccd3; }
 .badge.signal { background: var(--signal); color: var(--ink); border-color: var(--signal); }
 .badge.ink { background: var(--ink); color: #fff; border-color: var(--ink); }
+/* difficulty tiers: 1-3 green, 4-5 yellow, 6-7 orange, 8-9 red, 10 purple (text >= 4.5:1 on each tint) */
+.badge.diff-1 { background: #e3f4e8; color: #17663a; border-color: #bfe3cb; }
+.badge.diff-2 { background: #fcf3cf; color: #725800; border-color: #efdc93; }
+.badge.diff-3 { background: #fde8d7; color: #9a4307; border-color: #f6c9a4; }
+.badge.diff-4 { background: #fbe2e0; color: #a51d16; border-color: #f2bcb7; }
+.badge.diff-5 { background: #eee5fb; color: #5b2ea6; border-color: #d6c5f3; }
+.badge [data-stars] { letter-spacing: -.5px; }
 .tile-ink .badge, .tile-brand .badge { background: rgb(255 255 255 / .1); color: #fff; border-color: rgb(255 255 255 / .28); }
 .tile-ink .badge.signal { background: var(--signal); color: var(--ink); border-color: var(--signal); }
 .tile-ink .badge.amber { background: var(--amber); color: var(--ink); border-color: var(--amber); }

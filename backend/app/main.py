@@ -15,7 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
-from . import auth, community, export, insights, karma, personas, problems
+from . import auth, community, drafting, export, insights, karma, personas, problems
 from .auth import User, auth_enabled, current_user, require_admin, require_staff
 from .config import settings
 from .db import Database
@@ -100,6 +100,17 @@ def list_challenges(user: User = Depends(current_user)) -> list[dict]:
 def admin_challenge(cid: str, _: User = Depends(require_admin)) -> dict:
     ch = service.challenge(cid)
     return {k: v for k, v in ch.items() if k != "mock"}
+
+
+class DraftIn(BaseModel):
+    messages: list[dict[str, Any]] = Field(max_length=40)
+    current: dict[str, Any] | None = None
+
+
+@app.post("/api/admin/challenges/draft")
+def draft_challenge(body: DraftIn, _: User = Depends(require_admin)) -> dict:
+    """Studio assistant: describe a problem, get a validated draft to load into the form."""
+    return drafting.draft(service, body.messages, body.current)
 
 
 @app.put("/api/admin/challenges/{cid}")

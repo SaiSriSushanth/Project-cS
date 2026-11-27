@@ -60,6 +60,13 @@ Use `set_user_role`, not the Table Editor: `profiles.role` is only a display cop
 
 The API verifies every request's Supabase JWT (ES256 via the project's JWKS, issuer and audience checked) in `backend/app/auth.py`; the frontend hides pages by role but the API is the enforcement point.
 
+## Problems, difficulty and karma
+
+- Every problem has a difficulty from 1 to 10 stars, shown as a tag: 1-3 Easy (green), 4-5 Medium (yellow), 6-7 Hard (orange), 8-9 Expert (red), 10 Master (purple). The Problems page can sort easiest or hardest first.
+- Built in: the three original challenges (Balanced brackets 3, Top-k frequent words 4, Merge intervals 5) plus a bank of ten problems, one per level, from Sum of even numbers (1) to Pattern matching (10), in `backend/app/problem_bank.py`. `tests/test_problem_bank.py` checks every reference solution passes its tests.
+- Karma: solving a problem (every public and hidden test passing, first time only, not your own) earns 10 per star. Problems made by non-admins pay at most 5 stars, because creators rate their own problems. Likes earn 1; gifts move 5-100 from the giver.
+- Studio assistant (admins): **Create with AI** in the studio opens a chat. Describe a problem and it fills in the form (statement, signature, tests, reference solution, difficulty, fallback bug). The draft's reference solution is run against its own tests in the sandbox, with one automatic repair attempt if any fail; follow-up messages edit the current draft, and **Undo fill** restores the form. Nothing is saved until you press Save and validate. Offline it drafts a fixed sample problem.
+
 ## How it works
 
 | Area | Where | Notes |

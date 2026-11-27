@@ -88,20 +88,22 @@ def test_unlike_reverses_what_an_older_like_gave(env):
 def test_solving_a_problem_earns_karma_once(env):
     c, svc = env
     alice, ev = tok("alice"), tok("ev", "admin")
-    pid = c.post("/api/problems", json=PROBLEM, headers=H(ev)).json()["challenge"]["id"]
+    pid = c.post("/api/problems", json={**PROBLEM, "difficulty": 7}, headers=H(ev)).json()["challenge"]["id"]
 
-    def solve(t):
-        sid = c.post("/api/sessions", json={"challenge_id": pid}, headers=H(t)).json()["session"]["id"]
+    def solve(t, problem=None):
+        sid = c.post("/api/sessions", json={"challenge_id": problem or pid}, headers=H(t)).json()["session"]["id"]
         c.post(f"/api/sessions/{sid}/prompt", json={"text": "write sum_squares"}, headers=H(t))
         c.post(f"/api/sessions/{sid}/submit", headers=H(t))   # mock writes the reference: every test passes
         return sid
 
     solve(alice)
     k = c.get("/api/karma/me", headers=H(alice)).json()
-    assert k["balance"] == karma.SOLVE_KARMA == 10 and k["from_solves"] == 10
+    assert k["balance"] == 70 and k["from_solves"] == 70       # 10 per star of difficulty
     assert k["history"][0]["kind"] == "solve" and k["history"][0]["challenge"] == "Sum of squares"
     solve(alice)                                               # solving again earns nothing
-    assert bal(c, alice) == 10
+    assert bal(c, alice) == 70
+    solve(alice, "sum-of-evens")                               # built-in 1-star problem
+    assert bal(c, alice) == 80
     solve(ev)                                                  # nor does solving your own problem
     assert bal(c, ev) == 0
 
@@ -145,6 +147,69 @@ def test_delete_problem(env):
     assert c.delete("/api/problems/merge-intervals", headers=H(admin)).status_code == 200  # admins can remove any
 
 
+def test_difficulty_rating_and_capped_community_karma(env):
+    c, svc = env
+    alice, bob, admin = tok("alice"), tok("bob"), tok("root", "admin")
+    listing = c.get("/api/problems?sort=easiest", headers=H(alice)).json()["problems"]
+    assert [p["difficulty"] for p in listing] == sorted(p["difficulty"] for p in listing)
+    stars = {p["id"]: p["difficulty"] for p in listing}
+    assert stars["sum-of-evens"] == 1 and stars["regex-matching"] == 10 and stars["merge-intervals"] == 5
+    assert {p["id"]: p["solve_karma"] for p in listing}["regex-matching"] == 100
+    assert c.get("/api/problems?sort=hardest", headers=H(alice)).json()["problems"][0]["difficulty"] == 10
+
+    assert c.post("/api/problems", json={**PROBLEM, "difficulty": 11}, headers=H(admin)).status_code == 400
+    assert c.post("/api/problems", json={**PROBLEM, "difficulty": "hard"}, headers=H(admin)).status_code == 400
+
+    # a community problem rated 10 stars by its (non-admin) creator pays at most 5 stars
+    post = post_for(c, alice)
+    for _ in range(5):
+        c.post(f"/api/community/posts/{post}/gift", json={"amount": 100}, headers=H(admin))
+    pid = c.post("/api/problems", json={**PROBLEM, "title": "Easy ten", "difficulty": 10}, headers=H(alice)).json()["challenge"]["id"]
+    item = next(p for p in c.get("/api/problems", headers=H(bob)).json()["problems"] if p["id"] == pid)
+    assert item["difficulty"] == 10 and item["solve_karma"] == 50
+    sid = c.post("/api/sessions", json={"challenge_id": pid}, headers=H(bob)).json()["session"]["id"]
+    c.post(f"/api/sessions/{sid}/prompt", json={"text": "write sum_squares"}, headers=H(bob))
+    c.post(f"/api/sessions/{sid}/submit", headers=H(bob))
+    assert bal(c, bob) == 50
+
+
+def test_studio_assistant_drafts_a_valid_problem(env):
+    c, svc = env
+    admin, alice = tok("root", "admin"), tok("alice")
+    msgs = [{"role": "user", "content": "A warm-up string problem, 2 stars please"}]
+    assert c.post("/api/admin/challenges/draft", json={"messages": msgs}, headers=H(alice)).status_code == 403
+    r = c.post("/api/admin/challenges/draft", json={"messages": msgs}, headers=H(admin))
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["draft"]["difficulty"] == 2 and d["draft"]["function_name"] == "count_vowels"
+    assert d["validation"]["failures"] == [] and d["validation"]["passed"] == d["validation"]["total"] > 0
+    assert {t["visibility"] for t in d["draft"]["tests"]} == {"public", "hidden"}
+    # the draft saves straight from the studio
+    saved = c.put(f"/api/admin/challenges/{d['draft']['id']}", json=d["draft"], headers=H(admin))
+    assert saved.status_code == 200, saved.text
+    assert c.post("/api/admin/challenges/draft", json={"messages": []}, headers=H(admin)).status_code == 400
+
+
+def test_draft_validation_reports_wrong_expectations():
+    from app import drafting
+    ch = drafting.normalize({"title": "Double", "signature": "def double(x: int) -> int",
+                             "reference_solution": "def double(x):\n    return x * 2\n",
+                             "tests": [{"name": "ok", "args": [2], "expected": 4},
+                                       {"name": "wrong", "args": [3], "expected": 7, "visibility": "hidden"}]})
+    assert ch["function_name"] == "double" and [t["id"] for t in ch["tests"]] == ["p1", "h1"]
+    v = drafting.validate(ch)
+    assert v["passed"] == 1 and v["failures"][0]["name"] == "wrong" and "got 6" in v["failures"][0]["message"]
+    # structural problems count as failures too, so the repair round fixes them
+    only_public = {**ch, "tests": [t for t in ch["tests"] if t["visibility"] == "public"],
+                   "known_bug": {"find": "x * 3", "replace": "x", "description": ""}}
+    names = {f["name"] for f in drafting.validate(only_public)["failures"]}
+    assert names == {"hidden tests", "known_bug"}
+    # a follow-up answer that only returns the changed fields keeps everything else from the current draft
+    merged = drafting._merged({"title": "Double", "reference_solution": "def double(x):\n    return x * 2\n"},
+                              {"difficulty": 8, "reference_solution": "", "title": None})
+    assert merged == {"title": "Double", "reference_solution": "def double(x):\n    return x * 2\n", "difficulty": 8}
+
+
 def test_search_people_and_problems(env):
     c, svc = env
     alice, bob, ev = tok("alice", name="Alice Wong"), tok("bob", name="Bob Stone"), tok("ev", "admin", name="Eva Lind")
@@ -168,7 +233,7 @@ def test_search_people_and_problems(env):
         return {p["title"] for p in c.get("/api/problems", params={"q": q}, headers=H(alice)).json()["problems"]}
 
     assert probs("squares") == {"Sum of squares"}       # by title
-    assert probs("eva") == {"Sum of squares"}           # by creator name
+    assert probs("lind") == {"Sum of squares"}          # by creator name
     assert "Merge intervals" in probs("codesavant")    # built-ins are by the CodeSavant team
     assert probs("zzz") == set()
 

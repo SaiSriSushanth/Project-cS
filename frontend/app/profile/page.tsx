@@ -282,7 +282,7 @@ function KarmaPanel() {
           <div><dt className="text-muted">From gifts</dt><dd className="num text-base">{k.from_gifts}</dd></div>
           <div><dt className="text-muted">Gifted away</dt><dd className="num text-base">{k.gifted_away}</dd></div>
         </dl>
-        <p className="mt-3 text-xs text-muted">Solving a problem (every test passing, first time only, not your own) earns {k.solve_value}. Each like on your posts earns {k.like_value}. Others can gift you +{k.gift_min} to +{k.gift_max} from their own balance.</p>
+        <p className="mt-3 text-xs text-muted">Solving a problem (every test passing, first time only, not your own) earns {k.solve_per_star} per star of difficulty, so 10 to 100; community-made problems pay at most {k.community_max_stars} stars. Each like on your posts earns {k.like_value}. Others can gift you +{k.gift_min} to +{k.gift_max} from their own balance.</p>
       </div>
       <div className="card p-5 md:col-span-7">
         <h2>Recent karma</h2>

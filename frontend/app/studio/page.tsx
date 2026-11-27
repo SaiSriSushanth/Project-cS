@@ -1,15 +1,18 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { PageHead } from "@/components/PageHead";
 import { Toast, useToast } from "@/components/fx";
 import { AccessCodeField } from "@/components/AccessCodeField";
+import { DifficultyField, DifficultyTag } from "@/components/Difficulty";
 import { StartChallenge } from "@/components/StartChallenge";
+import { StudioAssistant, type Draft, type StudioAssistantHandle } from "@/components/StudioAssistant";
+import { icons } from "@/components/icons";
 import { api, fmt, type Challenge } from "@/lib/api";
 
 type Test = { id: string; name: string; args: unknown[]; expected: unknown; visibility: "public" | "hidden"; weight?: number };
 type Full = {
   id: string; title: string; summary: string; statement: string; function_name: string; signature: string; language: string;
-  supported_languages: string[]; time_limit_min: number; token_budget: number; starter_code?: string;
+  supported_languages: string[]; time_limit_min: number; token_budget: number; difficulty: number; starter_code?: string;
   rubric: { prompt_quality: number; prompt_improvement: number; test_cases: number; debug: number; hidden_weight: number; debug_prompt_band: number; debug_token_band: number };
   tests: Test[]; reference_solution: string; known_bug?: { find: string; replace: string; description: string };
   access_code?: string | null;
@@ -18,7 +21,7 @@ type Row = Test & { argsText: string; expectedText: string };
 
 const BLANK: Full = {
   id: "new-challenge", title: "New challenge", summary: "", statement: "", function_name: "solve", signature: "def solve(x: int) -> int",
-  language: "python", supported_languages: ["python"], time_limit_min: 40, token_budget: 10000,
+  language: "python", supported_languages: ["python"], time_limit_min: 40, token_budget: 10000, difficulty: 3,
   rubric: { prompt_quality: 40, prompt_improvement: 10, test_cases: 30, debug: 20, hidden_weight: 2, debug_prompt_band: 2, debug_token_band: 1500 },
   tests: [{ id: "p1", name: "example", args: [1], expected: 1, visibility: "public" }],
   reference_solution: "def solve(x):\n    return x\n",
@@ -35,16 +38,54 @@ export default function Studio() {
   const [err, setErr] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [toast, showToast] = useToast();
+  const [showAssistant, setShowAssistant] = useState(false);
+  const [undo, setUndo] = useState<{ form: Full | null; rows: Row[]; isNew: boolean } | null>(null);
+  const assistant = useRef<StudioAssistantHandle>(null);
 
   const loadList = () => api.get<Challenge[]>("/api/challenges").then(setList).catch((e) => setErr(e.message));
   useEffect(() => { loadList(); }, []);
 
   async function open(cid: string) {
-    setErr(null);
+    setErr(null); setUndo(null);
     const f = await api.get<Full>(`/api/admin/challenges/${cid}`);
-    setForm(f); setRows(toRows(f.tests)); setIsNew(false);
+    setForm({ ...f, difficulty: f.difficulty ?? 3 }); setRows(toRows(f.tests)); setIsNew(false);
   }
-  function startNew() { setForm(structuredClone(BLANK)); setRows(toRows(BLANK.tests)); setIsNew(true); setErr(null); }
+  function startNew() { setForm(structuredClone(BLANK)); setRows(toRows(BLANK.tests)); setIsNew(true); setErr(null); setUndo(null); }
+  function startWithAI() {
+    setShowAssistant(true);
+    requestAnimationFrame(() => assistant.current?.focus());
+  }
+
+  /** What the assistant sees as "the current draft": the form plus whatever tests parse. */
+  function currentForAssistant(): Record<string, unknown> | null {
+    if (!form) return null;
+    const tests = rows.flatMap((r) => {
+      try { return [{ name: r.name, args: JSON.parse(r.argsText), expected: JSON.parse(r.expectedText), visibility: r.visibility }]; }
+      catch { return []; }
+    });
+    return { ...form, tests };
+  }
+
+  function applyDraft(d: Draft) {
+    setUndo({ form, rows, isNew });
+    if (form && !isNew) {
+      // editing an existing challenge: keep its id, rubric and access code
+      setForm({ ...form, ...d, id: form.id, rubric: form.rubric, access_code: form.access_code, known_bug: d.known_bug ?? form.known_bug });
+    } else {
+      // new challenge: never reuse an id that's taken, or saving would overwrite that challenge
+      const taken = new Set(list?.map((c) => c.id));
+      let id = d.id, n = 2;
+      while (taken.has(id)) id = `${d.id.slice(0, 36)}-${n++}`;
+      setForm({ ...structuredClone(BLANK), ...d, id, known_bug: d.known_bug ?? BLANK.known_bug });
+      setIsNew(true);
+    }
+    setRows(toRows(d.tests)); setErr(null);
+  }
+  function undoDraft() {
+    if (!undo) return;
+    setForm(undo.form); setRows(undo.rows); setIsNew(undo.isNew); setUndo(null);
+    showToast("Restored the form as it was before the assistant filled it.");
+  }
 
   const set = <K extends keyof Full>(k: K, v: Full[K]) => setForm((f) => (f ? { ...f, [k]: v } : f));
   const setR = (k: keyof Full["rubric"], v: number) => setForm((f) => (f ? { ...f, rubric: { ...f.rubric, [k]: v } } : f));
@@ -68,14 +109,20 @@ export default function Studio() {
       const body = { ...form, tests, known_bug: form.known_bug?.find ? form.known_bug : undefined };
       const r = await api.put<{ validation: { reference_passed: number; total: number } }>(`/api/admin/challenges/${form.id}`, body);
       showToast(`Saved. The reference solution passes ${r.validation.reference_passed}/${r.validation.total} tests.`);
-      setIsNew(false); loadList();
+      setIsNew(false); setUndo(null); loadList();
     } catch (x) { setErr((x as Error).message); }
     finally { setSaving(false); }
   }
 
   return (
     <>
-      <PageHead title="Challenge studio" meta={<span className="badge neutral">Admin</span>} actions={<button className="btn primary" onClick={startNew}>New challenge</button>} />
+      <PageHead title="Challenge studio" meta={<span className="badge neutral">Admin</span>}
+                actions={<>
+                  <button className="btn secondary" onClick={showAssistant ? () => setShowAssistant(false) : startWithAI} aria-expanded={showAssistant} aria-controls="studio-assistant">
+                    {icons.send}{showAssistant ? "Hide assistant" : "Create with AI"}
+                  </button>
+                  <button className="btn primary" onClick={startNew}>New challenge</button>
+                </>} />
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[300px_minmax(0,1fr)] lg:gap-5">
         <aside className="tile tile-neutral h-fit px-5 pb-5 pt-6" aria-label="Challenges">
           <h2>Challenges</h2>
@@ -86,7 +133,10 @@ export default function Studio() {
               return (
                 <button key={c.id} onClick={() => open(c.id)} aria-pressed={on}
                         className={`px-3.5 py-2.5 text-left transition-colors ${on ? "bg-ink text-white shadow-[inset_3px_0_0_var(--signal)]" : "bg-bg hover:bg-brand-soft"}`}>
-                  <span className="block font-display font-extrabold tracking-tight">{c.title}</span>
+                  <span className="flex items-start justify-between gap-2">
+                    <span className="block min-w-0 font-display font-extrabold tracking-tight">{c.title}</span>
+                    <DifficultyTag value={c.difficulty} className="flex-none" />
+                  </span>
                   <span className={`block text-xs font-semibold ${on ? "text-white/75" : "text-ink/70"}`}>{c.private ? "Private (access code), " : ""}{c.time_limit_min} min, {fmt(c.token_budget)} tokens, {c.public_tests.length}+{c.hidden_test_count} tests</span>
                 </button>
               );
@@ -94,8 +144,19 @@ export default function Studio() {
           </div>
         </aside>
 
-        <div className="min-w-0">
-          {!form && <div className="empty">Pick a challenge to edit it, or create a new one.</div>}
+        <div className="flex min-w-0 flex-col gap-4">
+          {showAssistant && (
+            <div id="studio-assistant">
+              <StudioAssistant ref={assistant} current={currentForAssistant} onDraft={applyDraft} />
+              {undo && (
+                <div className="mt-2 flex flex-wrap items-center gap-2 border-l-[3px] border-brand bg-brand-soft px-3 py-1.5 text-sm" role="status">
+                  <span className="min-w-0 flex-1">The assistant filled the form. Nothing is saved until you press Save and validate.</span>
+                  <button type="button" className="btn sm secondary" onClick={undoDraft}>Undo fill</button>
+                </div>
+              )}
+            </div>
+          )}
+          {!form && <div className="empty">Pick a challenge to edit it, create a new one, or describe one to the assistant.</div>}
           {form && (
             <form className="card p-5 md:p-6" onSubmit={save} aria-labelledby="ed-h">
               <div className="flex flex-wrap items-start justify-between gap-3">
@@ -109,6 +170,7 @@ export default function Studio() {
                 <label><span className="lbl">Language</span><select className="field" value={form.language} onChange={(e) => set("language", e.target.value)}><option value="python">Python 3</option></select></label>
                 <label><span className="lbl">Time limit (minutes)</span><input className="field" type="number" min={5} max={240} value={form.time_limit_min} onChange={(e) => set("time_limit_min", Number(e.target.value))} /></label>
                 <label><span className="lbl">Token budget</span><input className="field" type="number" min={1000} step={500} value={form.token_budget} onChange={(e) => set("token_budget", Number(e.target.value))} /></label>
+                <DifficultyField value={form.difficulty} onChange={(v) => set("difficulty", v)} />
                 <AccessCodeField value={form.access_code ?? ""} onChange={(v) => set("access_code", v)} />
                 <label><span className="lbl">Function name</span><input className="field mono" value={form.function_name} onChange={(e) => set("function_name", e.target.value)} required /></label>
               </div>

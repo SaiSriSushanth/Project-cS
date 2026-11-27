@@ -31,6 +31,8 @@ class Provider(Protocol):
 
     def judge(self, messages: list[dict]) -> tuple[dict | None, ChatResult | None]: ...
 
+    def draft(self, messages: list[dict]) -> tuple[dict | None, ChatResult | None]: ...
+
 
 class OpenAIProvider:
     name = "openai"
@@ -64,6 +66,33 @@ class OpenAIProvider:
             return json.loads(r.text), r
         except Exception:
             return None, None
+
+    def draft(self, messages: list[dict]) -> tuple[dict | None, ChatResult | None]:
+        """Studio assistant: a full challenge draft as JSON."""
+        try:
+            r = self._call(self.model, messages, max_tokens=3500, temperature=0.3,
+                           response_format={"type": "json_object"})
+            return json.loads(r.text), r
+        except Exception:
+            return None, None
+
+
+SAMPLE_DRAFT = {
+    "title": "Count vowels", "summary": "Count the vowels in a piece of text.",
+    "statement": "Write `count_vowels(text)` that returns how many vowels (a, e, i, o, u, in either case) appear "
+                 "in `text`. Other letters, digits and symbols are ignored. The empty string has 0 vowels.",
+    "function_name": "count_vowels", "signature": "def count_vowels(text: str) -> int",
+    "difficulty": 1, "time_limit_min": 20, "token_budget": 5000,
+    "tests": [
+        {"name": "simple word", "args": ["hello"], "expected": 2, "visibility": "public"},
+        {"name": "mixed case", "args": ["AEIOU aeiou"], "expected": 10, "visibility": "public"},
+        {"name": "no vowels", "args": ["rhythm"], "expected": 0, "visibility": "public"},
+        {"name": "empty string", "args": [""], "expected": 0, "visibility": "hidden"},
+        {"name": "symbols and digits", "args": ["a1!e2?"], "expected": 2, "visibility": "hidden"},
+    ],
+    "reference_solution": "def count_vowels(text):\n    return sum(1 for ch in text.lower() if ch in \"aeiou\")\n",
+    "known_bug": {"find": "\"aeiou\"", "replace": "\"aeio\"", "description": "The letter u is no longer counted."},
+}
 
 
 class MockProvider:
@@ -133,6 +162,18 @@ class MockProvider:
 
     def judge(self, messages: list[dict]) -> tuple[dict | None, ChatResult | None]:
         return None, None  # rules-only scoring offline; the score explains this
+
+    def draft(self, messages: list[dict]) -> tuple[dict | None, ChatResult | None]:
+        """Offline: always the same sample problem, honouring a requested star rating ("7 stars", "8/10")."""
+        ask = messages[-1]["content"].lower()
+        ch = json.loads(json.dumps(SAMPLE_DRAFT))
+        m = re.search(r"\b(10|[1-9])\s*(?:stars?|★|/\s*10)", ask) or re.search(r"difficulty\s*(?:of\s*)?(10|[1-9])\b", ask)
+        if m:
+            ch["difficulty"] = int(m.group(1))
+        obj = {"reply": "Drafted a small string problem.", "challenge": ch}
+        text = json.dumps(obj)
+        return obj, ChatResult(text=text, prompt_tokens=tokens.count_messages(messages), cached_tokens=0,
+                               output_tokens=tokens.count(text), model=self.model, provider=self.name)
 
 
 def get_provider() -> Provider:
