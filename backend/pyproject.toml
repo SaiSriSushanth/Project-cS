@@ -1,0 +1,23 @@
+[project]
+name = "codesavant-api"
+version = "0.2.0"
+description = "CodeSavant API (FastAPI)"
+requires-python = ">=3.12"
+# keep in step with requirements.txt (local installs); Vercel installs from here
+dependencies = [
+    "fastapi==0.165.0",
+    "uvicorn[standard]==0.54.0",
+    "openai==3.60.0",
+    "tiktoken==0.14.0",
+    "openpyxl==3.1.5",
+    "pydantic==2.14.4",
+    "python-dotenv",
+    "httpx==0.29.0",
+    "PyJWT[crypto]==2.15.1",
+    "psycopg[binary]==3.3.9",
+    "psycopg-pool==3.3.3",
+]
+
+[tool.vercel]
+# the app lives in the `app` package (relative imports), so load it as a module
+entrypoint = "app.main:app"
