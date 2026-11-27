@@ -1,9 +1,9 @@
 "use client";
-import Link from "next/link";
 import { useEffect, useState } from "react";
 import { PageHead } from "@/components/PageHead";
 import { Toast, useToast } from "@/components/fx";
-import { icons } from "@/components/icons";
+import { AccessCodeField } from "@/components/AccessCodeField";
+import { StartChallenge } from "@/components/StartChallenge";
 import { api, fmt, type Challenge } from "@/lib/api";
 
 type Test = { id: string; name: string; args: unknown[]; expected: unknown; visibility: "public" | "hidden"; weight?: number };
@@ -12,6 +12,7 @@ type Full = {
   supported_languages: string[]; time_limit_min: number; token_budget: number; starter_code?: string;
   rubric: { prompt_quality: number; prompt_improvement: number; test_cases: number; debug: number; hidden_weight: number; debug_prompt_band: number; debug_token_band: number };
   tests: Test[]; reference_solution: string; known_bug?: { find: string; replace: string; description: string };
+  access_code?: string | null;
 };
 type Row = Test & { argsText: string; expectedText: string };
 
@@ -86,7 +87,7 @@ export default function Studio() {
                 <button key={c.id} onClick={() => open(c.id)} aria-pressed={on}
                         className={`px-3.5 py-2.5 text-left transition-colors ${on ? "bg-ink text-white shadow-[inset_3px_0_0_var(--signal)]" : "bg-bg hover:bg-brand-soft"}`}>
                   <span className="block font-display font-extrabold tracking-tight">{c.title}</span>
-                  <span className={`block text-xs font-semibold ${on ? "text-white/75" : "text-ink/70"}`}>{c.time_limit_min} min, {fmt(c.token_budget)} tokens, {c.public_tests.length}+{c.hidden_test_count} tests</span>
+                  <span className={`block text-xs font-semibold ${on ? "text-white/75" : "text-ink/70"}`}>{c.private ? "Private (access code), " : ""}{c.time_limit_min} min, {fmt(c.token_budget)} tokens, {c.public_tests.length}+{c.hidden_test_count} tests</span>
                 </button>
               );
             })}
@@ -99,7 +100,7 @@ export default function Studio() {
             <form className="card p-5 md:p-6" onSubmit={save} aria-labelledby="ed-h">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div><h2 id="ed-h">{isNew ? "New challenge" : form.title}</h2><p className="muted text-sm font-semibold">Saving runs the reference solution against every test. If it fails any, the save is rejected.</p></div>
-                {!isNew && <Link className="btn secondary sm" href={`/?challenge=${form.id}`}>{icons.play}Launch</Link>}
+                {!isNew && <StartChallenge challengeId={form.id} minutes={form.time_limit_min} label="Launch" className="btn secondary sm" onError={setErr} />}
               </div>
 
               <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -108,6 +109,7 @@ export default function Studio() {
                 <label><span className="lbl">Language</span><select className="field" value={form.language} onChange={(e) => set("language", e.target.value)}><option value="python">Python 3</option></select></label>
                 <label><span className="lbl">Time limit (minutes)</span><input className="field" type="number" min={5} max={240} value={form.time_limit_min} onChange={(e) => set("time_limit_min", Number(e.target.value))} /></label>
                 <label><span className="lbl">Token budget</span><input className="field" type="number" min={1000} step={500} value={form.token_budget} onChange={(e) => set("token_budget", Number(e.target.value))} /></label>
+                <AccessCodeField value={form.access_code ?? ""} onChange={(v) => set("access_code", v)} />
                 <label><span className="lbl">Function name</span><input className="field mono" value={form.function_name} onChange={(e) => set("function_name", e.target.value)} required /></label>
               </div>
               <label className="mt-3 block"><span className="lbl">Signature</span><input className="field mono" value={form.signature} onChange={(e) => set("signature", e.target.value)} required /></label>

@@ -22,6 +22,30 @@ Demo path: **Scorecards → Add 5 synthetic candidates → Export to Excel**, th
 
 Tests: `cd backend; .\.venv\Scripts\python -m pytest -q` (sandbox escapes, the full candidate journey, context reduction, budget, timer, integrity, overrides, admin validation, reproducible bugs, personas, export).
 
+## Login (Supabase Auth)
+
+Login is on when Supabase is configured; without it the app runs in local demo mode (everyone is admin).
+
+- `backend/.env`: `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` (plus `SUPABASE_JWT_SECRET` only for legacy HS256 projects)
+- `frontend/.env.local`: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
+- Database: run `supabase/migrations/0001_profiles_and_roles.sql` (profiles table, RLS, signup trigger, `set_user_role`).
+
+Roles come from `app_metadata.role`, which users cannot edit. Everyone who signs up is a **candidate**. Promote someone in the Supabase SQL editor:
+
+```sql
+select public.set_user_role('person@company.com', 'admin');      -- or 'evaluator' / 'candidate'
+```
+
+The user must sign out and in again (or wait for the hourly token refresh) to get the new role.
+
+| Role | Can |
+|---|---|
+| candidate | start sessions, work only in their own sessions |
+| evaluator | + scorecards, reviews, overrides (logged with their email), exports, synthetic candidates |
+| admin | + challenge studio |
+
+The API verifies every request's Supabase JWT (ES256 via the project's JWKS, issuer and audience checked) in `backend/app/auth.py`; the frontend hides pages by role but the API is the enforcement point.
+
 ## How it works
 
 | Area | Where | Notes |

@@ -1,0 +1,101 @@
+"use client";
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { PageHead } from "@/components/PageHead";
+import { StartChallenge } from "@/components/StartChallenge";
+import { icons } from "@/components/icons";
+import { api, fmt, timeAgo, type ProblemList } from "@/lib/api";
+
+const TAG = { admin: { label: "Admin", cls: "ink" }, evaluator: { label: "Evaluator", cls: "" }, user: { label: "User", cls: "teal" } } as const;
+
+export default function Problems() {
+  const [data, setData] = useState<ProblemList | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [creator, setCreator] = useState<"" | "admin" | "evaluator" | "user">("");
+  const [sort, setSort] = useState<"new" | "popular">("new");
+
+  useEffect(() => {
+    const q = new URLSearchParams({ sort, ...(creator ? { creator } : {}) });
+    api.get<ProblemList>(`/api/problems?${q}`).then(setData).catch((e) => setError((e as Error).message));
+  }, [creator, sort]);
+
+  const locked = data && !data.can_post;
+  return (
+    <>
+      <PageHead
+        title="Problems"
+        meta={data && <span className="badge neutral">{data.problems.length} problem{data.problems.length === 1 ? "" : "s"}</span>}
+        actions={data && (
+          <div className="flex flex-col items-end gap-1">
+            {locked
+              ? <button className="btn primary" disabled aria-describedby="post-locked">{icons.lock}Post a problem</button>
+              : <Link className="btn primary" href="/problems/new">{icons.problems}Post a problem</Link>}
+            {locked && <span id="post-locked" className="text-xs text-muted">{data.karma} / {data.threshold} karma. Earn more in Community to unlock.</span>}
+          </div>
+        )}
+      />
+      <p className="-mt-2 mb-5 max-w-2xl text-muted">Every challenge you can take, from the CodeSavant team, evaluators and the community. Start one to be scored, or read how others solved it.</p>
+
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter by creator">
+          {(["", "admin", "evaluator", "user"] as const).map((c) => (
+            <button key={c || "all"} className="chip" aria-pressed={creator === c} onClick={() => setCreator(c)}>{c ? `${TAG[c].label}s` : "All"}</button>
+          ))}
+        </div>
+        <label className="ml-auto flex items-center gap-2 text-sm">
+          <span className="font-semibold">Sort</span>
+          <select className="field sm w-auto" value={sort} onChange={(e) => setSort(e.target.value as "new" | "popular")}>
+            <option value="new">Newest</option><option value="popular">Most attempted</option>
+          </select>
+        </label>
+      </div>
+
+      {error && <div role="alert" className="tile tile-rose-soft px-5 pb-5 pt-6">{error}</div>}
+      {!data && !error && <div className="skeleton" role="status">Loading problems…</div>}
+      {data && data.problems.length === 0 && <div className="empty">No problems from {creator ? `${TAG[creator as keyof typeof TAG].label.toLowerCase()}s` : "anyone"} yet.</div>}
+
+      {data && data.problems.length > 0 && (
+        <ol className="grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {data.problems.map((p) => {
+            const tag = TAG[p.creator.tag];
+            return (
+              <li key={p.id} className="card flex min-w-0">
+                <article className="flex min-w-0 flex-1 flex-col p-5">
+                  <div className="flex items-center gap-2 text-sm">
+                    <span className={`badge ${tag.cls}`}>{tag.label}</span>
+                    <span className="min-w-0 truncate font-semibold">{p.creator.name}</span>
+                    {p.creator.is_you && <span className="badge neutral">You</span>}
+                    {p.created_at > 0 && <span className="ml-auto flex-none text-xs text-muted">{timeAgo(p.created_at)}</span>}
+                  </div>
+                  <h2 className="mt-4">{p.title}</h2>
+                  {p.private && (
+                    <p className="mt-2 flex flex-wrap items-center gap-2 border-l-[3px] border-ink bg-bg px-2.5 py-1.5 text-xs">
+                      <span className="badge ink [&_svg]:size-3.5">{icons.lock}Private</span>
+                      <span>Code <code className="font-semibold">{p.access_code}</code>. Hidden from candidates; never shareable.</span>
+                    </p>
+                  )}
+                  {p.summary && <p className="mt-1.5 line-clamp-2 text-[.92rem] text-ink2">{p.summary}</p>}
+                  <div className="mt-3 flex flex-wrap gap-1.5">
+                    <span className="tagline">{p.language}</span>
+                    <span className="tagline">{p.time_limit_min} min</span>
+                    <span className="tagline">{fmt(p.token_budget)} tokens</span>
+                    <span className="tagline">{p.public_tests} public + {p.hidden_tests} hidden tests</span>
+                  </div>
+                  <dl className="mt-auto grid grid-cols-3 gap-2 border-t border-line pt-3 text-[11px]">
+                    <div><dt className="text-muted">Attempts</dt><dd className="num text-[.95rem]">{p.attempts}</dd></div>
+                    <div><dt className="text-muted">Avg score</dt><dd className="num text-[.95rem]">{p.avg_score ?? "n/a"}</dd></div>
+                    <div><dt className="text-muted">Shared</dt><dd className="num text-[.95rem]">{p.shared_posts}</dd></div>
+                  </dl>
+                  <div className="mt-3 flex items-center gap-1.5">
+                    <StartChallenge challengeId={p.id} minutes={p.time_limit_min} onError={setError} />
+                    {p.shared_posts > 0 && <Link className="btn ghost sm ml-auto" href={`/community?challenge=${p.id}`}>Read shared solutions</Link>}
+                  </div>
+                </article>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </>
+  );
+}

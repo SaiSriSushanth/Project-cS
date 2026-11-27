@@ -27,7 +27,8 @@ CREATE TABLE IF NOT EXISTS sessions (
     submitted_at REAL,
     bug TEXT,                          -- JSON: injected bug record
     model_seen_version INTEGER,        -- last code version the model has seen
-    persona TEXT                       -- set for synthetic candidates
+    persona TEXT,                      -- set for synthetic candidates
+    user_id TEXT                       -- Supabase user who owns the session (NULL = synthetic/local)
 );
 CREATE TABLE IF NOT EXISTS events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -94,6 +95,43 @@ CREATE TABLE IF NOT EXISTS overrides (
     reviewer TEXT NOT NULL,
     ts REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS posts (
+    id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL UNIQUE,   -- one public post per assessment
+    author_id TEXT NOT NULL,
+    author_name TEXT NOT NULL,
+    challenge_id TEXT NOT NULL,
+    caption TEXT NOT NULL DEFAULT '',
+    payload TEXT NOT NULL,             -- JSON snapshot of what was made public
+    created_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_posts_created ON posts(created_at);
+CREATE TABLE IF NOT EXISTS post_likes (
+    post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL,
+    created_at REAL NOT NULL,
+    PRIMARY KEY (post_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS post_comments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+    author_id TEXT NOT NULL,
+    author_name TEXT NOT NULL,
+    body TEXT NOT NULL,
+    created_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_comments_post ON post_comments(post_id, id);
+CREATE TABLE IF NOT EXISTS karma_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id TEXT NOT NULL,             -- whose balance changes
+    amount INTEGER NOT NULL,           -- signed
+    kind TEXT NOT NULL,                -- like | unlike | gift_received | gift_sent
+    from_user_id TEXT,
+    from_name TEXT,
+    post_id TEXT,
+    created_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_karma_user ON karma_events(user_id, id);
 CREATE TABLE IF NOT EXISTS integrity (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     session_id TEXT NOT NULL,
@@ -114,6 +152,14 @@ class Database:
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.execute("PRAGMA foreign_keys=ON")
         self._conn.executescript(SCHEMA)
+        self._migrate()
+
+    def _migrate(self) -> None:
+        """Additive migrations for databases created by earlier versions."""
+        cols = {r["name"] for r in self._conn.execute("PRAGMA table_info(sessions)").fetchall()}
+        if "user_id" not in cols:
+            self._conn.execute("ALTER TABLE sessions ADD COLUMN user_id TEXT")
+        self._conn.execute("CREATE INDEX IF NOT EXISTS ix_sessions_user ON sessions(user_id)")
 
     @contextmanager
     def tx(self) -> Iterator[sqlite3.Connection]:

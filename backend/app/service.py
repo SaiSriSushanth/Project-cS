@@ -26,6 +26,24 @@ INJECTION_PATTERNS = [
 ]
 
 
+CODE_RE = re.compile(r"[A-Z0-9][A-Z0-9-]{3,23}")
+
+
+def normalize_code(code: str | None) -> str | None:
+    """Access codes are case-insensitive: stored upper-case. Empty means the problem is public."""
+    if not code or not str(code).strip():
+        return None
+    c = str(code).strip().upper()
+    if not CODE_RE.fullmatch(c):
+        raise ServiceError("Access codes are 4-24 letters, digits or dashes")
+    return c
+
+
+def is_private(ch: dict) -> bool:
+    """A problem with an access code is private: reachable only by its code, never listed or shared."""
+    return bool(ch.get("access_code"))
+
+
 class ServiceError(Exception):
     def __init__(self, message: str, status: int = 400):
         super().__init__(message)
@@ -55,6 +73,14 @@ class Service:
     def challenges(self) -> list[dict]:
         return [json.loads(r["data"]) for r in self.db.q("SELECT data FROM challenges ORDER BY rowid")]
 
+    def challenge_by_code(self, code: str) -> dict:
+        c = normalize_code(code)
+        if c:
+            for ch in self.challenges():
+                if normalize_code(ch.get("access_code")) == c:
+                    return ch
+        raise ServiceError("No problem matches that code. Check it with whoever gave it to you.", 404)
+
     def save_challenge(self, data: dict) -> dict:
         """Admin create/update. Rejects a config whose reference solution fails its own tests."""
         required = ["id", "title", "statement", "function_name", "signature", "tests", "reference_solution",
@@ -70,6 +96,12 @@ class Service:
             raise ServiceError(f"Rubric weights must add up to 100 (got {total})")
         if not any(t["visibility"] == "public" for t in data["tests"]):
             raise ServiceError("At least one public test is required")
+        code = normalize_code(data.get("access_code"))
+        if code:
+            for other in self.challenges():
+                if other["id"] != data["id"] and normalize_code(other.get("access_code")) == code:
+                    raise ServiceError("That access code is already used by another problem", 409)
+        data = {**data, "access_code": code or None}
         run = testrunner.run(data["reference_solution"], data, "all")
         if run["passed"] != run["total"]:
             bad = [t["name"] for t in run["results"] if not t["passed"]]
@@ -99,22 +131,25 @@ class Service:
             "signature": ch["signature"], "function_name": ch["function_name"], "language": ch.get("language", "python"),
             "supported_languages": ch.get("supported_languages", ["python"]), "time_limit_min": ch["time_limit_min"],
             "token_budget": ch["token_budget"], "rubric": ch["rubric"],
+            "creator": ch.get("creator") or {"id": "system", "name": "CodeSavant team", "role": "admin"},
+            "private": is_private(ch),
             "public_tests": [{"id": t["id"], "name": t["name"], "args": t["args"], "expected": t["expected"]}
                              for t in ch["tests"] if t["visibility"] == "public"],
             "hidden_test_count": sum(t["visibility"] == "hidden" for t in ch["tests"]),
         }
 
     # ================================================================ sessions
-    def create_session(self, candidate_name: str, challenge_id: str, persona: str | None = None) -> dict:
+    def create_session(self, candidate_name: str, challenge_id: str, persona: str | None = None,
+                       user_id: str | None = None) -> dict:
         name = candidate_name.strip()
         if not name:
             raise ServiceError("Candidate name is required")
         ch = self.challenge(challenge_id)
         now = self.clock()
         sid = uuid.uuid4().hex[:12]
-        self.db.x("INSERT INTO sessions(id, candidate_name, challenge_id, status, phase, started_at, ends_at, persona) "
-                  "VALUES (?,?,?,?,?,?,?,?)",
-                  (sid, name[:80], challenge_id, "active", "build", now, now + ch["time_limit_min"] * 60, persona))
+        self.db.x("INSERT INTO sessions(id, candidate_name, challenge_id, status, phase, started_at, ends_at, persona, user_id) "
+                  "VALUES (?,?,?,?,?,?,?,?,?)",
+                  (sid, name[:80], challenge_id, "active", "build", now, now + ch["time_limit_min"] * 60, persona, user_id))
         self._new_version(sid, ch.get("starter_code", ""), "seed", now)
         self.db.log_event(sid, "session_started", {"candidate": name, "challenge": challenge_id, "persona": persona}, now)
         return self.state(sid)
@@ -495,6 +530,52 @@ class Service:
             "events": self.db.events(sid),
             "meter": self.meter(sid),
             "score": self.score(sid),
+        }
+
+    def owner(self, sid: str) -> str | None:
+        row = self.db.one("SELECT user_id FROM sessions WHERE id=?", (sid,))
+        if not row:
+            raise ServiceError("Session not found", 404)
+        return row["user_id"]
+
+    def my_sessions(self, user_id: str) -> list[dict]:
+        titles = {c["id"]: c["title"] for c in self.challenges()}
+        return [dict(r) | {"challenge_title": titles.get(r["challenge_id"], r["challenge_id"])} for r in self.db.q(
+            "SELECT id, candidate_name, challenge_id, status, started_at, submitted_at FROM sessions "
+            "WHERE user_id=? ORDER BY started_at DESC", (user_id,))]
+
+    def candidate_review(self, sid: str) -> dict:
+        """The scorecard a candidate may see for their own session: same breakdown, but only after
+        submission (it reveals the bug), without hidden-test content (challenges can be retaken),
+        integrity notes, or the identity of the reviewer who adjusted a score."""
+        s = self._session(sid)
+        if s["status"] == "active":
+            raise ServiceError("Your scorecard is available once you submit.", 409)
+        ch = self.challenge(s["challenge_id"])
+        hidden = {t["id"] for t in ch["tests"] if t["visibility"] == "hidden"}
+        full = self.review(sid)
+        score = full["score"]
+        if score:
+            for comp in score["components"]:
+                for d in comp["details"]:
+                    if any(str(e).split(":")[0] in hidden for e in d["evidence"]):
+                        n = len(d["evidence"])
+                        d["evidence"] = [f"{n} hidden test{'s' if n > 1 else ''}"]
+                if comp.get("override"):
+                    comp["override"] = {**comp["override"], "reviewer": "an evaluator"}
+            score["overrides"] = [{**o, "reviewer": "an evaluator"} for o in score.get("overrides", [])]
+            score["integrity"] = []
+        bug = dict(full["bug"]) if full["bug"] else None
+        if bug:
+            bug["broken_tests"] = [t for t in bug["broken_tests"] if t not in hidden] + (
+                [f"{sum(t in hidden for t in full['bug']['broken_tests'])} hidden"] if any(t in hidden for t in full["bug"]["broken_tests"]) else [])
+            bug.pop("passed_before", None)
+        return {
+            "challenge_private": is_private(ch),
+            "session": full["session"], "bug": bug, "versions": full["versions"],
+            "prompts": full["prompts"], "ledger": full["ledger"], "meter": full["meter"], "score": score,
+            "events": [e for e in full["events"] if e["type"] not in ("integrity", "score_override")],
+            "integrity": [], "runs": [], "viewer": "candidate",
         }
 
     def scorecards(self) -> list[dict]:

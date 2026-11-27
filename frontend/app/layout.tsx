@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Suspense, type ReactNode } from "react";
+import { AuthGate, AuthProvider } from "@/components/Auth";
 import { Nav } from "@/components/Nav";
 import { body, display, mono } from "@/lib/fonts";
 import "./globals.css";
@@ -16,12 +17,14 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <body>
         <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-brand focus:p-3 focus:font-bold focus:text-white">Skip to content</a>
         {/* URL-reading client hooks must sit under Suspense with Cache Components */}
-        <Suspense fallback={null}><Nav /></Suspense>
-        <main id="main" className="px-4 pb-32 pt-3 md:pl-32 md:pr-8 md:pb-14 md:pt-7">
-          <div className="mx-auto max-w-[1240px]">
-            <Suspense fallback={<div className="skeleton">Loading CodeSavant…</div>}>{children}</Suspense>
-          </div>
-        </main>
+        <AuthProvider>
+          <Suspense fallback={null}><Nav /></Suspense>
+          <main id="main" className="px-4 pb-32 pt-3 md:pl-32 md:pr-8 md:pb-14 md:pt-7">
+            <div className="mx-auto max-w-[1240px]">
+              <Suspense fallback={<div className="skeleton">Loading CodeSavant…</div>}><AuthGate>{children}</AuthGate></Suspense>
+            </div>
+          </main>
+        </AuthProvider>
       </body>
     </html>
   );

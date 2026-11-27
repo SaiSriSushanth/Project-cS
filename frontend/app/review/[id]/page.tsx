@@ -4,11 +4,14 @@ import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { PageHead } from "@/components/PageHead";
 import { COMPONENTS, compMeta } from "@/components/ScoreBar";
+import { StartChallenge } from "@/components/StartChallenge";
 import { CountUp, Reveal, Toast, useToast } from "@/components/fx";
 import { icons } from "@/components/icons";
-import { API, api, fmt, type Component, type Meter, type Score } from "@/lib/api";
+import { api, fmt, type Component, type Meter, type Score } from "@/lib/api";
 
 type Review = {
+  viewer?: "staff" | "candidate";
+  challenge_private?: boolean;
   session: { id: string; candidate_name: string; challenge_id: string; status: string; started_at: number; submitted_at: number | null; persona: string | null };
   bug: { operator: string; description: string; line: number; seed: number; version: number; broken_tests: string[]; line_original: string; line_mutated: string } | null;
   versions: { n: number; code: string; source: string; ts: number }[];
@@ -55,13 +58,17 @@ export default function ReviewPage() {
   const t0 = data.session.started_at;
   const code = data.versions.find((v) => v.n === codeN);
   const techniques = [...new Set(data.ledger.flatMap((l) => l.layers.techniques ?? []))];
+  const staff = data.viewer !== "candidate";
 
   return (
     <>
       <PageHead
-        title={data.session.candidate_name}
+        title={staff ? data.session.candidate_name : "Your scorecard"}
         meta={<><span className="badge">{data.session.persona ?? data.session.challenge_id}</span><span className="badge neutral">{data.session.status}</span></>}
-        actions={<><Link className="btn secondary" href="/scorecards">All scorecards</Link><a className="btn primary" href={`${API}/api/export.xlsx?ids=${data.session.id}`}>{icons.download}Export to Excel</a></>}
+        actions={staff
+          ? <><Link className="btn secondary" href="/scorecards">All scorecards</Link><button className="btn primary" onClick={() => api.download(`/api/export.xlsx?ids=${data.session.id}`, `codesavant-${data.session.id}.xlsx`).catch((e) => showToast((e as Error).message))}>{icons.download}Export to Excel</button></>
+          : <><Link className="btn secondary" href="/profile">Your profile</Link>
+              {!data.challenge_private && <StartChallenge challengeId={data.session.challenge_id} label="Retake this challenge" className="btn primary" onError={showToast} />}</>}
       />
       {!s && <div className="empty">This session is still in progress. The scorecard appears after it is submitted.</div>}
       {s && (
@@ -105,6 +112,13 @@ export default function ReviewPage() {
               </div>
             </Reveal>
             <Reveal className="col-span-2" delay={0.1}>
+              {!staff ? (
+                <div className="card h-full p-5">
+                  <h2>How your tokens were saved</h2>
+                  <p className="mt-1 text-sm text-muted">The platform trimmed what reached the assistant on your behalf. Shorter, evidence-based prompts save even more.</p>
+                  {techniques.length > 0 && <div className="mt-3 flex flex-wrap gap-1.5">{techniques.map((t) => <span className="tagline" key={t}>{t}</span>)}</div>}
+                </div>
+              ) : (
               <div className="card h-full p-5">
                 <div className="flex flex-wrap items-center justify-between gap-2"><h2>Integrity</h2><span className="tagline">{data.integrity.length} notes</span></div>
                 {data.integrity.length === 0 ? <p className="muted mt-2 text-sm font-semibold">Nothing unusual was recorded.</p> : (
@@ -119,6 +133,7 @@ export default function ReviewPage() {
                 )}
                 {techniques.length > 0 && <div className="mt-3 flex flex-wrap gap-1.5">{techniques.map((t) => <span className="tagline" key={t}>{t}</span>)}</div>}
               </div>
+              )}
             </Reveal>
           </div>
 
@@ -159,7 +174,7 @@ export default function ReviewPage() {
           <section className="card p-5 md:col-span-5" aria-labelledby="bd-h">
             <h2 id="bd-h">Score breakdown</h2>
             <p className="muted text-sm font-semibold">Where each point came from. Overrides keep the AI score in the audit log.</p>
-            {s.components.map((c) => <ComponentBlock key={c.key} c={c} sid={data.session.id} onSaved={() => { load(); showToast(`${c.label} updated.`); }} />)}
+            {s.components.map((c) => <ComponentBlock key={c.key} c={c} sid={data.session.id} canOverride={staff} onSaved={() => { load(); showToast(`${c.label} updated.`); }} />)}
           </section>
 
           {/* replay */}
@@ -199,7 +214,7 @@ export default function ReviewPage() {
   );
 }
 
-function ComponentBlock({ c, sid, onSaved }: { c: Component; sid: string; onSaved: () => void }) {
+function ComponentBlock({ c, sid, onSaved, canOverride }: { c: Component; sid: string; onSaved: () => void; canOverride: boolean }) {
   const [open, setOpen] = useState(false);
   const [points, setPoints] = useState(String(c.points));
   const [reason, setReason] = useState("");
@@ -231,7 +246,7 @@ function ComponentBlock({ c, sid, onSaved }: { c: Component; sid: string; onSave
           ))}
         </ul>
       )}
-      <button className="btn ghost sm mt-1 px-0" onClick={() => setOpen(!open)} aria-expanded={open}>{open ? "Cancel override" : "Override"}</button>
+      {canOverride && <button className="btn ghost sm mt-1 px-0" onClick={() => setOpen(!open)} aria-expanded={open}>{open ? "Cancel override" : "Override"}</button>}
       {open && (
         <form className="mt-2 grid grid-cols-2 gap-2" onSubmit={save}>
           <label className="block"><span className="lbl">Points (0 to {c.max})</span><input className="field sm" type="number" min={0} max={c.max} step={0.5} value={points} onChange={(e) => setPoints(e.target.value)} /></label>

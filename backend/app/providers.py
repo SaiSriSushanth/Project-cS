@@ -91,7 +91,10 @@ class MockProvider:
             text = self._debug_reply(hint)
         else:
             flags = self._flags(ch, hint.get("user_text", ""))
-            code = seed.MOCK_GENERATORS[ch["id"]](flags)
+            gen = seed.MOCK_GENERATORS.get(ch["id"])
+            # challenges created in the studio or by the community have no hand-written generator;
+            # offline, the mock answers with the reference solution
+            code = gen(flags) if gen else ch["reference_solution"].rstrip("\n") + "\n"
             missing = [g for g in ch["mock"]["groups"] if g not in flags]
             notes = [f"- Implements: {', '.join(sorted(flags)) or 'the basic behaviour only'}."]
             if missing:

@@ -24,6 +24,10 @@ class Settings:
     price_output: float
     sandbox_timeout_s: float
     cors_origins: list[str]
+    # Supabase Auth (all optional; leaving SUPABASE_URL empty turns auth off for local demos)
+    supabase_url: str
+    supabase_publishable_key: str
+    supabase_jwt_secret: str
 
 
 def _load() -> Settings:
@@ -42,6 +46,9 @@ def _load() -> Settings:
         price_output=float(os.getenv("PRICE_OUTPUT_PER_M", "0.60")),
         sandbox_timeout_s=float(os.getenv("SANDBOX_TIMEOUT_S", "5")),
         cors_origins=os.getenv("CORS_ORIGINS", "http://localhost:3000").split(","),
+        supabase_url=os.getenv("SUPABASE_URL", "").strip(),
+        supabase_publishable_key=os.getenv("SUPABASE_PUBLISHABLE_KEY", "").strip(),
+        supabase_jwt_secret=os.getenv("SUPABASE_JWT_SECRET", "").strip(),
     )
 
 

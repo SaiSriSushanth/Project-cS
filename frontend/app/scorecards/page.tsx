@@ -4,9 +4,9 @@ import { useEffect, useState } from "react";
 import { PageHead } from "@/components/PageHead";
 import { Scatter } from "@/components/Scatter";
 import { ScoreBar, ScoreKey } from "@/components/ScoreBar";
-import { CountUp, Magnetic, Reveal, Tilt, Toast, useToast } from "@/components/fx";
+import { CountUp, Reveal, Tilt, Toast, useToast } from "@/components/fx";
 import { icons } from "@/components/icons";
-import { API, api, fmt, initials, type Scorecard } from "@/lib/api";
+import { api, fmt, initials, type Scorecard } from "@/lib/api";
 
 const AVATAR = ["bg-brand text-white", "bg-teal text-white", "bg-amber text-ink", "bg-rose text-white", "bg-ink text-white"];
 
@@ -42,7 +42,7 @@ export default function Scorecards() {
         actions={
           <>
             <button className="btn secondary" onClick={generate} disabled={busy}>{busy ? "Running five sessions…" : "Add 5 synthetic candidates"}</button>
-            <Magnetic><a className="btn primary" href={`${API}/api/export.xlsx`}>{icons.download}Export to Excel</a></Magnetic>
+            <button className="btn primary" onClick={() => api.download("/api/export.xlsx", "codesavant-scorecards.xlsx").catch((e) => showToast((e as Error).message))}>{icons.download}Export to Excel</button>
           </>
         }
       />
