@@ -22,7 +22,7 @@ from .db import Database
 from .providers import get_provider
 from .service import Service, ServiceError, is_private
 
-db = Database(settings.db_path)
+db = Database(settings.database_url or settings.db_path)  # Supabase Postgres when DATABASE_URL is set
 service = Service(db, get_provider())
 service.ensure_seeded()
 

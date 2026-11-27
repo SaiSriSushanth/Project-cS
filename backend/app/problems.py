@@ -32,7 +32,7 @@ def creator_tag(role: str) -> str:
 def showcase(svc: "Service", user: "User", sort: str = "new", creator: str | None = None) -> dict:
     stats = {r["challenge_id"]: dict(r) for r in svc.db.q(
         "SELECT s.challenge_id, COUNT(*) AS attempts, "
-        "AVG(json_extract(sc.data, '$.total')) AS avg_score, COUNT(DISTINCT s.user_id) AS people "
+        f"AVG({svc.db.json_num('sc.data', 'total')}) AS avg_score, COUNT(DISTINCT s.user_id) AS people "
         "FROM sessions s LEFT JOIN scores sc ON sc.session_id = s.id GROUP BY s.challenge_id")}
     posts = {r["challenge_id"]: r["n"] for r in svc.db.q("SELECT challenge_id, COUNT(*) AS n FROM posts GROUP BY challenge_id")}
     out = []

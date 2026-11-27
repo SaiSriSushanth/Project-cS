@@ -49,7 +49,7 @@ def gift(svc: "Service", giver: "User", post_id: str, amount: int) -> dict:
         raise ServiceError("You can't gift karma to your own post", 400)
     with svc.db.tx() as c:
         # balance check inside the write transaction so two quick gifts can't overspend
-        have = int(c.execute("SELECT COALESCE(SUM(amount), 0) FROM karma_events WHERE user_id=?", (giver.id,)).fetchone()[0])
+        have = int(c.execute("SELECT COALESCE(SUM(amount), 0) AS n FROM karma_events WHERE user_id=?", (giver.id,)).fetchone()["n"])
         if not giver.is_staff:
             if have < amount:
                 raise ServiceError(f"You have {have} karma; you need {amount} to gift that much", 402)

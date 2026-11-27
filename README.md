@@ -22,6 +22,17 @@ Demo path: **Scorecards → Add 5 synthetic candidates → Export to Excel**, th
 
 Tests: `cd backend; .\.venv\Scripts\python -m pytest -q` (sandbox escapes, the full candidate journey, context reduction, budget, timer, integrity, overrides, admin validation, reproducible bugs, personas, export).
 
+## Database (Supabase Postgres)
+
+All data lives in Supabase: identity in `auth.users` + `profiles`, and the app's tables (challenges, sessions, prompts, code versions, test runs, token ledger, scores, overrides, integrity, events, posts, likes, comments, karma) in `public`.
+
+- Schema: `supabase/migrations/0001_profiles_and_roles.sql` and `0002_app_tables.sql` (generated from `PG_SCHEMA` in `backend/app/db.py`).
+- Access: only the backend reads and writes app tables. RLS is enabled on every table with no policies, so the browser keys get nothing; the backend connects as the database owner.
+- Deleting a Supabase account deletes that person's sessions, posts, likes, comments and karma (trigger `on_auth_user_deleted`); karma they gave others stays with the recipients.
+- Connection: set `DATABASE_URL` to the **transaction pooler** (port 6543). Work on one session is serialised across server instances with short lease rows in `app_locks`, so several backend instances can run side by side.
+- Without `DATABASE_URL` the backend falls back to a local SQLite file (handy offline).
+- Tests run on SQLite by default; `TEST_DATABASE_URL=<session pooler URL, port 5432>` runs the same suite on Postgres in throwaway schemas.
+
 ## Login (Supabase Auth)
 
 Login is on when Supabase is configured; without it the app runs in local demo mode (everyone is admin).

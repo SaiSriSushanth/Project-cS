@@ -53,26 +53,40 @@ def _pct(sorted_vals: list[float], v: float) -> int | None:
     return round(100 * bisect_left(sorted_vals, v) / len(sorted_vals))
 
 
-def _session_facts(svc: "Service", row) -> dict | None:
-    sid = row["id"]
-    score = svc.score(sid)
+def _load(svc: "Service") -> dict:
+    """Everything the insights need, in five queries for the whole cohort (not five per session):
+    round trips to a hosted database cost ~20 ms each, so per-session queries don't scale."""
+    sessions = [dict(r) | {"bug": json.loads(r["bug"]) if r["bug"] else None}
+                for r in svc.db.q("SELECT * FROM sessions ORDER BY started_at")]
+    public_runs: dict[str, list] = defaultdict(list)
+    for r in svc.db.q("SELECT session_id, ts, passed, total FROM test_runs WHERE scope='public' ORDER BY id"):
+        public_runs[r["session_id"]].append(r)
+    final: dict[str, dict] = {}
+    for r in svc.db.q("SELECT session_id, results FROM test_runs WHERE scope='all' ORDER BY id"):
+        final[r["session_id"]] = r  # last one wins; parsed only if the session is scored
+    debug_sids = {r["session_id"] for r in svc.db.q("SELECT DISTINCT session_id FROM prompts WHERE phase='debug'")}
+    return {"sessions": sessions, "scores": svc.scores_bulk(), "public_runs": public_runs, "final": final, "debug_sids": debug_sids}
+
+
+def _session_facts(s: dict, data: dict) -> dict | None:
+    sid = s["id"]
+    score = data["scores"].get(sid)
     if not score:
         return None
-    s = svc._session(sid)
-    prompts = svc._prompts(sid)
-    runs = [dict(r) | {"res": json.loads(r["results"])} for r in svc.db.q("SELECT * FROM test_runs WHERE session_id=? ORDER BY id", (sid,))]
-    final = next((r["res"] for r in reversed(runs) if r["scope"] == "all"), None)
+    final_row = data["final"].get(sid)
+    final = json.loads(final_row["results"]) if final_row else None
     hidden = [x for x in (final or {}).get("results", []) if x["visibility"] == "hidden"]
     bug = s["bug"]
     debug = None
     if bug:
-        fixed_at = next((r["ts"] for r in runs if r["ts"] > bug["injected_at"] and r["scope"] == "public" and r["passed"] == r["total"]), None)
+        fixed_at = next((r["ts"] for r in data["public_runs"].get(sid, [])
+                         if r["ts"] > bug["injected_at"] and r["passed"] == r["total"]), None)
         final_pass = {x["id"]: x["passed"] for x in (final or {}).get("results", [])}
         broken = bug.get("broken_tests") or bug.get("broken_public") or []
         debug = {
             "fixed": bool(broken) and all(final_pass.get(t) for t in broken),
             "minutes": round((fixed_at - bug["injected_at"]) / 60, 1) if fixed_at else None,
-            "by_hand": not any(p["phase"] == "debug" for p in prompts),
+            "by_hand": sid not in data["debug_sids"],
             "operator": bug["description"],
         }
     comps = {c["key"]: c for c in score["components"]}
@@ -89,11 +103,12 @@ def _session_facts(svc: "Service", row) -> dict | None:
 
 
 def build(svc: "Service", user_id: str, email: str, is_staff: bool) -> dict:
-    rows = svc.db.q("SELECT id, user_id FROM sessions ORDER BY started_at")
+    data = _load(svc)
+    rows = data["sessions"]
     mine_rows = [r for r in rows if r["user_id"] == user_id]
-    in_progress = sum(1 for r in mine_rows if svc._session(r["id"])["status"] == "active")
-    mine = [f for f in (_session_facts(svc, r) for r in mine_rows) if f]
-    cohort = [f for f in (_session_facts(svc, r) for r in rows if r["user_id"] != user_id) if f]
+    in_progress = sum(1 for r in mine_rows if r["status"] == "active")
+    mine = [f for f in (_session_facts(r, data) for r in mine_rows) if f]
+    cohort = [f for f in (_session_facts(r, data) for r in rows if r["user_id"] != user_id) if f]
 
     all_ch = svc.challenges()
     challenges = {c["id"]: c["title"] for c in all_ch}

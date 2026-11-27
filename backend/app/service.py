@@ -5,10 +5,8 @@ import ast
 import json
 import re
 import statistics
-import threading
 import time
 import uuid
-from collections import defaultdict
 from typing import Any, Callable
 
 from . import bugs, context, hints, scoring, seed, testrunner, tokens
@@ -55,14 +53,15 @@ class Service:
         self.db = db
         self.provider = provider
         self.clock = clock
-        self._locks: dict[str, threading.Lock] = defaultdict(threading.Lock)
         self.bug_seed_override: int | None = None  # synthetic candidates use fixed seeds so the demo cohort is stable
 
     # ================================================================ challenges
     def ensure_seeded(self) -> None:
-        for ch in seed.seed_challenges():
+        for i, ch in enumerate(seed.seed_challenges()):
             if not self.db.one("SELECT id FROM challenges WHERE id=?", (ch["id"],)):
-                self.db.x("INSERT INTO challenges(id, data, updated_at) VALUES (?,?,?)", (ch["id"], json.dumps(ch), self.clock()))
+                # created_at = position, so the built-in challenges always list first, in order
+                self.db.x("INSERT INTO challenges(id, data, created_at, updated_at) VALUES (?,?,?,?) ON CONFLICT(id) DO NOTHING",
+                          (ch["id"], json.dumps(ch), i, self.clock()))
 
     def challenge(self, cid: str) -> dict:
         row = self.db.one("SELECT data FROM challenges WHERE id=?", (cid,))
@@ -71,7 +70,7 @@ class Service:
         return json.loads(row["data"])
 
     def challenges(self) -> list[dict]:
-        return [json.loads(r["data"]) for r in self.db.q("SELECT data FROM challenges ORDER BY rowid")]
+        return [json.loads(r["data"]) for r in self.db.q("SELECT data FROM challenges ORDER BY created_at, id")]
 
     def challenge_by_code(self, code: str) -> dict:
         c = normalize_code(code)
@@ -119,9 +118,9 @@ class Service:
                 merged["starter_code"] = f"def {fn.name}({args}):\n    # Ask the assistant to write this for you\n    pass\n"
             except (SyntaxError, IndexError, AttributeError):
                 raise ServiceError("Signature must look like: def name(arg: type) -> type")
-        self.db.x("INSERT INTO challenges(id, data, updated_at) VALUES (?,?,?) "
+        self.db.x("INSERT INTO challenges(id, data, created_at, updated_at) VALUES (?,?,?,?) "
                   "ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at",
-                  (merged["id"], json.dumps(merged), self.clock()))
+                  (merged["id"], json.dumps(merged), self.clock(), self.clock()))
         return {"challenge": merged, "validation": {"reference_passed": run["passed"], "total": run["total"]}}
 
     @staticmethod
@@ -312,7 +311,7 @@ class Service:
             raise ServiceError("Write a prompt first")
         if len(text) > 8000:
             raise ServiceError("Prompt is too long (8,000 characters max)")
-        with self._locks[sid]:
+        with self.db.lock(f"session:{sid}"):  # cross-instance on Postgres
             s = self._active(sid)
             ch = self.challenge(s["challenge_id"])
             m = self.meter(sid)
@@ -369,7 +368,7 @@ class Service:
     def save_code(self, sid: str, code: str) -> dict:
         if len(code) > 50_000:
             raise ServiceError("Code is too long")
-        with self._locks[sid]:
+        with self.db.lock(f"session:{sid}"):  # cross-instance on Postgres
             self._active(sid)
             now = self.clock()
             cur = self._current(sid)
@@ -384,7 +383,7 @@ class Service:
             return {"code_version": n, "saved": True, "ts": now}
 
     def restore(self, sid: str, n: int) -> dict:
-        with self._locks[sid]:
+        with self.db.lock(f"session:{sid}"):  # cross-instance on Postgres
             s = self._active(sid)
             if s["bug"] and n < s["bug"]["version"]:
                 self._flag(sid, "restore_pre_bug", "warn", f"Tried to restore v{n}, from before the regression", self.clock())
@@ -398,7 +397,7 @@ class Service:
             return {"code_version": v, "code": row["code"]}
 
     def run_tests(self, sid: str) -> dict:
-        with self._locks[sid]:
+        with self.db.lock(f"session:{sid}"):  # cross-instance on Postgres
             s = self._active(sid)
             ch = self.challenge(s["challenge_id"])
             cur = self._current(sid)
@@ -480,8 +479,19 @@ class Service:
         row = self.db.one("SELECT data FROM scores WHERE session_id=?", (sid,))
         if not row:
             return None
-        data = json.loads(row["data"])
         ovs = [dict(r) for r in self.db.q("SELECT * FROM overrides WHERE session_id=? ORDER BY id", (sid,))]
+        return self._apply_overrides(json.loads(row["data"]), ovs)
+
+    def scores_bulk(self) -> dict[str, dict]:
+        """Every session's score (overrides applied) in two queries; for cohort-wide pages."""
+        ovs: dict[str, list[dict]] = {}
+        for r in self.db.q("SELECT * FROM overrides ORDER BY id"):
+            ovs.setdefault(r["session_id"], []).append(dict(r))
+        return {r["session_id"]: self._apply_overrides(json.loads(r["data"]), ovs.get(r["session_id"], []))
+                for r in self.db.q("SELECT session_id, data FROM scores")}
+
+    @staticmethod
+    def _apply_overrides(data: dict, ovs: list[dict]) -> dict:
         latest = {}
         for o in ovs:
             latest[o["component"]] = o
@@ -579,12 +589,20 @@ class Service:
         }
 
     def scorecards(self) -> list[dict]:
+        """All sessions for the evaluator overview: a fixed handful of queries however many sessions exist."""
+        budgets = {c["id"]: c["token_budget"] for c in self.challenges()}
+        scores = self.scores_bulk()
+        tok = {r["session_id"]: r for r in self.db.q(
+            "SELECT session_id, COUNT(*) AS requests, SUM(sent_tokens + output_tokens) AS used, "
+            "SUM(naive_tokens + output_tokens) AS naive, SUM(cost_usd) AS cost FROM token_ledger "
+            "WHERE purpose='chat' GROUP BY session_id")}
+        flags = {r["session_id"]: r for r in self.db.q(
+            "SELECT session_id, COUNT(*) AS c, SUM(CASE WHEN severity='high' THEN 1 ELSE 0 END) AS h "
+            "FROM integrity GROUP BY session_id")}
         out = []
-        for r in self.db.q("SELECT id FROM sessions ORDER BY started_at"):
-            s = self._session(r["id"])
-            sc = self.score(s["id"])
-            m = self.meter(s["id"])
-            flags = self.db.one("SELECT COUNT(*) AS c, SUM(severity='high') AS h FROM integrity WHERE session_id=?", (s["id"],))
+        for s in self.db.q("SELECT * FROM sessions ORDER BY started_at"):
+            sc, t, f = scores.get(s["id"]), tok.get(s["id"]), flags.get(s["id"])
+            used, naive = int(t["used"]) if t else 0, int(t["naive"]) if t else 0
             out.append({
                 "id": s["id"], "candidate_name": s["candidate_name"], "challenge_id": s["challenge_id"],
                 "status": s["status"], "persona": s["persona"], "started_at": s["started_at"],
@@ -592,9 +610,10 @@ class Service:
                 "total": sc["total"] if sc else None,
                 "components": {c["key"]: c["points"] for c in sc["components"]} if sc else {},
                 "efficiency": sc.get("efficiency") if sc else None,
-                "tokens": {"used": m["used"], "budget": m["budget"], "saved": m["saved"], "naive": m["naive_total"],
-                           "requests": m["requests"], "cost_usd": m["cost_usd"]},
-                "integrity": {"count": flags["c"], "high": flags["h"] or 0},
+                "tokens": {"used": used, "budget": budgets.get(s["challenge_id"], 0), "saved": max(0, naive - used),
+                           "naive": naive, "requests": int(t["requests"]) if t else 0,
+                           "cost_usd": round(float(t["cost"]), 6) if t else 0.0},
+                "integrity": {"count": int(f["c"]) if f else 0, "high": int(f["h"] or 0) if f else 0},
             })
         return out
 

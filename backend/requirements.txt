@@ -8,3 +8,5 @@ python-dotenv
 pytest==9.2.0
 httpx==0.29.0
 PyJWT[crypto]==2.15.1
+psycopg[binary]==3.3.9
+psycopg-pool==3.3.3

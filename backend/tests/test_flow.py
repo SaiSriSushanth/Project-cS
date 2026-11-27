@@ -87,7 +87,8 @@ def test_hints_and_estimate(svc):
 
 def test_budget_blocks_prompts(svc):
     sid = svc.create_session("Budget", "merge-intervals")["session"]["id"]
-    svc.db.x("UPDATE challenges SET data=json_set(data, '$.token_budget', 900) WHERE id='merge-intervals'")
+    ch = svc.challenge("merge-intervals")
+    svc.db.x("UPDATE challenges SET data=? WHERE id=?", (json.dumps({**ch, "token_budget": 900}), "merge-intervals"))
     svc.prompt(sid, GOOD)
     with pytest.raises(ServiceError) as e:
         for _ in range(5):
