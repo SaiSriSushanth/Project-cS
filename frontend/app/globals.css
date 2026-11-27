@@ -86,7 +86,7 @@ code, pre, .mono { font-family: "JetBrains Mono", Consolas, ui-monospace, monosp
   transition: color 250ms ease, transform 200ms var(--spring), border-color 250ms; }
 .btn::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--tangerine); transform: translateY(101%);
   border-radius: 50% 50% 0 0 / 40% 40% 0 0; transition: transform 350ms cubic-bezier(.2,.8,.2,1), border-radius 350ms; }
-.btn:hover { color: var(--ink); transform: translateY(-2px) scale(1.02); }
+.btn:hover { color: var(--ink); transform: translateY(-1px); }
 .btn:hover::before { transform: translateY(0); border-radius: 0; }
 .btn:active { transform: scale(.97); }
 .btn:disabled { opacity: .45; cursor: not-allowed; transform: none; }
@@ -119,12 +119,12 @@ label.lbl, .lbl { display: block; font-weight: 700; font-size: .85rem; margin-bo
 /* ---------- pills, chips, stickers ---------- */
 .chip { display: inline-flex; align-items: center; gap: .35rem; min-height: 34px; padding: .1rem .9rem; border-radius: 999px; background: var(--surface); color: var(--ink);
   font-weight: 700; font-size: .88rem; cursor: pointer; border: 2px solid var(--ink); transition: transform 180ms cubic-bezier(.3,1.7,.5,1), background-color 150ms, color 150ms; }
-button.chip:hover { transform: translateY(-2px) rotate(-1.5deg); background: var(--sun); }
-.chip[aria-pressed="true"], .chip[aria-current="step"] { background: var(--ink); color: #fff; transform: rotate(-1deg); }
+button.chip:hover { background: var(--sun); }
+.chip[aria-pressed="true"], .chip[aria-current="step"] { background: var(--ink); color: #fff; }
 span.chip { cursor: default; }
 .chip.done { color: var(--muted); border-color: var(--line); }
 .sticker { display: inline-flex; align-items: center; gap: .3rem; padding: .15rem .7rem; border-radius: 999px; font-weight: 800; font-size: .8rem;
-  background: var(--lime); color: var(--ink); border: 2px solid var(--ink); transform: rotate(-4deg); white-space: nowrap; }
+  background: var(--lime); color: var(--ink); border: 2px solid var(--ink); white-space: nowrap; }
 .sticker.sun { background: var(--sun); } .sticker.bubble { background: var(--bubble); } .sticker.teal { background: var(--teal); }
 .sticker.white { background: #fff; } .sticker.ink { background: var(--ink); color: #fff; }
 .sticker.flat { transform: none; }
@@ -209,7 +209,28 @@ pre.codeview .hl { background: var(--bubble); display: inline-block; width: 100%
 .skeleton { padding: 2rem 0; color: var(--muted); font-weight: 700; animation: pulse 1.4s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .4; } }
 
+/* ---------- token rail (workspace): slim vertical gauge on the right edge, details slide out on hover/focus/pin ---------- */
+.rail { position: fixed; right: 0; top: 50%; transform: translateY(-50%); z-index: 40; height: min(72vh, 620px); display: flex; align-items: stretch; }
+.rail-bar { position: relative; width: 30px; display: flex; flex-direction: column; align-items: center; gap: .4rem; padding: .55rem 0; background: var(--ink); color: #fff; border: 0; cursor: pointer; }
+.rail-bar .track { position: relative; flex: 1; width: 10px; background: rgb(255 255 255 / .14); overflow: hidden; }
+.rail-bar .fill { position: absolute; inset: auto 0 0 0; transition: height .9s var(--spring), background .3s; }
+.rail-bar .pending { position: absolute; left: 0; right: 0; background: rgb(255 255 255 / .4); }
+.rail-bar .tick { position: absolute; left: -3px; right: -3px; height: 2px; background: rgb(255 255 255 / .45); }
+.rail-bar .pct { font-size: 10px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.rail-bar .vlabel { writing-mode: vertical-rl; transform: rotate(180deg); font-size: 11px; font-weight: 800; letter-spacing: .04em; }
+.rail-bar .alert { width: 18px; height: 18px; display: grid; place-items: center; font-size: 12px; font-weight: 900; color: var(--ink); }
+.rail-panel { position: absolute; right: 100%; top: 0; width: 340px; max-height: 100%; overflow-y: auto; opacity: 0; visibility: hidden; transform: translateX(12px);
+  transition: opacity .18s ease, transform .22s var(--spring), visibility 0s linear .22s; box-shadow: -12px 0 36px -18px rgb(11 31 29 / .55); }
+.rail:hover .rail-panel, .rail:focus-within .rail-panel, .rail[data-pinned="true"] .rail-panel { opacity: 1; visibility: visible; transform: none; transition: opacity .18s ease, transform .22s var(--spring), visibility 0s; }
+@media (max-width: 480px) { .rail-panel { width: calc(100vw - 30px); } }
+
+/* ---------- professional pass: square corners everywhere ----------
+   !important is deliberate: it must beat both our own component classes and Tailwind's rounded-* utilities. */
+*, *::before, *::after { border-radius: 0 !important; }
+.mesh::before, .mesh::after { border-radius: 999px !important; } /* soft background glow only */
+
 @media (prefers-reduced-motion: reduce) {
+  .rail-panel { transition: none; }
   .mesh::before, .mesh::after, .marquee > div, .skeleton, .wiggle-once, .toast { animation: none; }
   .btn, .chip, .field { transition: none; }
   .btn:hover, .chip:hover, .btn:active, button.chip:hover { transform: none; }

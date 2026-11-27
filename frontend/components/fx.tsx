@@ -1,5 +1,5 @@
 "use client";
-import { animate, motion, useInView, useMotionValue, useReducedMotion, useSpring, useTransform } from "motion/react";
+import { animate, motion, useInView, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 
 export { useReducedMotion };
@@ -39,37 +39,14 @@ export function CountUp({ value, decimals = 0, className, duration = 1 }: { valu
   return <span ref={ref} className={className}>{initial}</span>;
 }
 
-/** Gentle 3D pointer tilt for a few hero tiles (2D transform only, no 3D objects). */
-export function Tilt({ children, className, max = 6 }: { children: React.ReactNode; className?: string; max?: number }) {
-  const reduce = useReducedMotion();
-  const x = useMotionValue(0.5), y = useMotionValue(0.5);
-  const sx = useSpring(x, { stiffness: 200, damping: 20 }), sy = useSpring(y, { stiffness: 200, damping: 20 });
-  const rx = useTransform(sy, [0, 1], [max, -max]);
-  const ry = useTransform(sx, [0, 1], [-max, max]);
-  // same markup on server and client (reduced motion is only known in the browser); motion just stays off
-  return (
-    <div style={{ perspective: 900 }} className="h-full">
-      <motion.div className={`h-full ${className ?? ""}`} style={{ rotateX: rx, rotateY: ry }} whileHover={reduce ? undefined : { scale: 1.015 }}
-        onPointerMove={(e) => { if (reduce) return; const r = e.currentTarget.getBoundingClientRect(); x.set((e.clientX - r.left) / r.width); y.set((e.clientY - r.top) / r.height); }}
-        onPointerLeave={() => { x.set(0.5); y.set(0.5); }}>
-        {children}
-      </motion.div>
-    </div>
-  );
+/** Tile wrapper. The pointer tilt was retired in the professional pass; kept as a plain wrapper so layouts stay intact. */
+export function Tilt({ children, className }: { children: React.ReactNode; className?: string }) {
+  return <div className={`h-full ${className ?? ""}`}>{children}</div>;
 }
 
-/** Pulls a primary button toward the pointer. */
-export function Magnetic({ children, strength = 0.25 }: { children: React.ReactNode; strength?: number }) {
-  const reduce = useReducedMotion();
-  const x = useSpring(useMotionValue(0), { stiffness: 250, damping: 15 });
-  const y = useSpring(useMotionValue(0), { stiffness: 250, damping: 15 });
-  return (
-    <motion.div className="inline-block" style={{ x, y }}
-      onPointerMove={(e) => { if (reduce) return; const r = e.currentTarget.getBoundingClientRect(); x.set((e.clientX - r.left - r.width / 2) * strength); y.set((e.clientY - r.top - r.height / 2) * strength); }}
-      onPointerLeave={() => { x.set(0); y.set(0); }}>
-      {children}
-    </motion.div>
-  );
+/** Was a magnetic pointer effect; now a plain inline wrapper (professional pass). */
+export function Magnetic({ children }: { children: React.ReactNode }) {
+  return <div className="inline-block">{children}</div>;
 }
 
 export function Marquee({ items, className }: { items: string[]; className?: string }) {

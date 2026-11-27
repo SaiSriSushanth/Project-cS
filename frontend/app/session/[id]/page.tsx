@@ -5,8 +5,8 @@ import { useParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PageHead } from "@/components/PageHead";
 import { compMeta } from "@/components/ScoreBar";
-import { TokenMeter } from "@/components/TokenMeter";
-import { CountUp, Magnetic, Tilt, Toast, burst, useToast } from "@/components/fx";
+import { TokenRail } from "@/components/TokenRail";
+import { CountUp, Toast, burst, useToast } from "@/components/fx";
 import { icons } from "@/components/icons";
 import { api, fmt, type Estimate, type PromptRow, type Run, type SessionState } from "@/lib/api";
 
@@ -29,7 +29,7 @@ function Reply({ p }: { p: PromptRow }) {
   return (
     <div className="msg bot">
       <div className="mb-1 flex flex-wrap items-center gap-1.5">
-        {hasCode && <span className="sticker flat">{p.code_version ? `Code v${p.code_version} is in the editor` : "Code unchanged"}</span>}
+        {hasCode && <span className="sticker">{p.code_version ? `Code v${p.code_version} is in the editor` : "Code unchanged"}</span>}
         <span className="tagline">Written by AI</span>
       </div>
       {bullets.length > 0 && <ul>{bullets.map((b, i) => <li key={i}>{b.replace(/`/g, "")}</li>)}</ul>}
@@ -70,7 +70,7 @@ export default function Workspace() {
   useEffect(() => {
     let alive = true;
     api.get<SessionState>(`/api/sessions/${id}`)
-      .then((s) => { if (alive) { setState(s); setCode(s.code); setShowTask(s.prompts.length === 0); } })
+      .then((s) => { if (alive) { setState(s); setCode(s.code); } })
       .catch((e) => { if (alive) setError((e as Error).message); });
     return () => { alive = false; };
   }, [id]);
@@ -193,7 +193,7 @@ export default function Workspace() {
   const allPass = lastRun && runIsCurrent && lastRun.public_total > 0 && lastRun.public_passed === lastRun.public_total;
 
   return (
-    <>
+    <div className="pr-8">
       <PageHead
         title={ch.title}
         meta={
@@ -211,7 +211,7 @@ export default function Workspace() {
         actions={active && (
           <>
             <button ref={runBtn} className="btn secondary" onClick={run} disabled={running}>{icons.play}{running ? "Running…" : "Run tests"}</button>
-            <Magnetic><button className={`btn ${confirmSubmit ? "lime" : "hot"}`} onClick={submit}>{confirmSubmit ? "Click again to submit" : "Submit"}</button></Magnetic>
+            <button className={`btn ${confirmSubmit ? "lime" : "hot"}`} onClick={submit}>{confirmSubmit ? "Click again to submit" : "Submit"}</button>
           </>
         )}
       />
@@ -225,132 +225,146 @@ export default function Workspace() {
         </div>
       )}
 
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)_330px]">
-        {/* column 1: task + assistant */}
-        <div className="flex min-w-0 flex-col gap-4">
-          <section className="card p-5" aria-labelledby="task-h">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 id="task-h">The task</h2>
-              <button className="btn ghost sm" onClick={() => setShowTask(!showTask)} aria-expanded={showTask}>{showTask ? "Hide" : "Show"}</button>
+      {/* task (30%) beside the editor (70%); the task collapses sideways to a thin tab */}
+      <div className={`mb-4 grid grid-cols-[minmax(0,1fr)] gap-4 ${showTask ? "lg:grid-cols-[minmax(0,3fr)_minmax(0,7fr)]" : "lg:grid-cols-[44px_minmax(0,1fr)]"}`}>
+        {/* contain:size (lg+) lets the editor card set the row height; the task scrolls inside it */}
+        {showTask ? (
+          <section className="card flex min-w-0 flex-col p-4 lg:[contain:size]" aria-labelledby="task-h" id="task-panel">
+            <div className="flex items-center gap-2">
+              <h2 id="task-h" className="text-base">The task</h2>
+              <button className="btn secondary sm ml-auto" onClick={() => setShowTask(false)} aria-expanded aria-controls="task-panel" title="Collapse the task panel">
+                <span aria-hidden>«</span> Collapse
+              </button>
             </div>
             <div className="mt-2 flex flex-wrap gap-1.5">
               <span className="tagline">{ch.language}</span><span className="tagline">{ch.public_tests.length} public tests</span><span className="tagline">{ch.hidden_test_count} hidden at submit</span>
             </div>
-            {showTask && (
-              <div className="mt-3 text-[.92rem]">
-                <p>{ch.statement.split(/(`[^`]+`)/).map((s, i) => s.startsWith("`") ? <code key={i} className="rounded-md bg-sun/50 px-1">{s.slice(1, -1)}</code> : s)}</p>
-                <p className="mt-2"><b>Signature </b><code>{ch.signature}</code></p>
-                <ul className="mt-2 flex flex-col gap-1" aria-label="Public examples">
-                  {ch.public_tests.map((t) => <li key={t.id} className="mono overflow-x-auto whitespace-nowrap rounded-xl bg-bg px-2.5 py-1">{ch.function_name}({t.args.map((a) => JSON.stringify(a)).join(", ")}) → {JSON.stringify(t.expected)}</li>)}
-                </ul>
-              </div>
-            )}
-          </section>
-
-          <section className="card flex flex-col p-5" aria-labelledby="chat-h">
-            <h2 id="chat-h">Assistant</h2>
-            <p className="muted text-sm font-semibold">{state.session.provider === "mock" ? "Offline demo model" : state.session.model}. Sees the task, your code and the latest public results.</p>
-            <div className="chat mt-3 h-[330px]" ref={chatRef} aria-live="polite">
-              {state.prompts.length === 0 && <div className="empty">Describe what to build. Inputs, outputs and edge cases up front save rounds and tokens.</div>}
-              {state.prompts.map((p) => (
-                <div key={p.n} className="contents">
-                  <div className="msg user">{p.text}<div className="mt-1 text-[11px] font-bold opacity-70">{p.phase === "debug" ? "Debug prompt" : `Prompt ${p.n}`}</div></div>
-                  <Reply p={p} />
-                </div>
-              ))}
-              {sending && <div className="msg bot"><span className="skeleton p-0">Writing…</span></div>}
+            <div className="mt-3 min-h-0 flex-1 overflow-y-auto pr-1 text-[.9rem]">
+              <p>{ch.statement.split(/(`[^`]+`)/).map((s, i) => s.startsWith("`") ? <code key={i} className="bg-sun/50 px-1">{s.slice(1, -1)}</code> : s)}</p>
+              <h3 className="mt-4 text-sm">Signature</h3>
+              <code className="mt-1 block overflow-x-auto whitespace-nowrap bg-bg px-2.5 py-1.5">{ch.signature}</code>
+              <h3 className="mt-4 text-sm">Public examples</h3>
+              <ul className="mt-1 flex flex-col gap-1">
+                {ch.public_tests.map((t) => (
+                  <li key={t.id} className="mono bg-bg px-2.5 py-1.5">
+                    <span className="block text-[11px] font-bold text-muted">{t.name}</span>
+                    <span className="block overflow-x-auto whitespace-nowrap">{ch.function_name}({t.args.map((a) => JSON.stringify(a)).join(", ")}) → {JSON.stringify(t.expected)}</span>
+                  </li>
+                ))}
+              </ul>
             </div>
-            {active && (
-              <div className="mt-3 flex flex-col gap-2">
+          </section>
+        ) : (
+          <button className="card flex items-center justify-center gap-2 px-4 py-2 font-display text-sm font-extrabold hover:bg-sun lg:[contain:size] lg:flex-col lg:px-0 lg:py-4"
+                  onClick={() => setShowTask(true)} aria-expanded={false} aria-controls="task-panel" title="Show the task">
+            <span aria-hidden>»</span>
+            <span className="lg:[writing-mode:vertical-rl] lg:rotate-180">The task</span>
+          </button>
+        )}
+
+      <section className={`card min-w-0 p-4 ${wiggle ? "wiggle-once" : ""}`} key={`code-${wiggle}`} aria-labelledby="code-h">
+        <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+          <h2 id="code-h" className="text-base">Code <span className="tagline align-middle">v{state.code_version}</span></h2>
+          {active && <span className="text-xs font-bold text-muted" aria-live="polite">{saved === "saved" ? "Saved" : saved === "saving" ? "Saving…" : "Unsaved changes"}</span>}
+          <label className="ml-auto flex items-center gap-2 text-xs font-bold">
+            <span>History</span>
+            <select className="field sm w-auto min-w-[230px]" value={viewVersion ?? ""} onChange={(e) => setViewVersion(e.target.value ? Number(e.target.value) : null)}>
+              <option value="">Compare with an earlier version…</option>
+              {[...state.versions].reverse().map((v) => (
+                <option key={v.n} value={v.n} disabled={v.locked || v.code === null || v.n === state.code_version}>
+                  v{v.n} {SOURCE_LABEL[v.source] ?? v.source}, {new Date(v.ts * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}{v.locked ? " (locked)" : v.n === state.code_version ? " (current)" : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <div className={viewing ? "grid gap-3 lg:grid-cols-2" : ""}>
+          <div className="editor-wrap">
+            <Editor height="440px" language="python" value={code} onChange={onCode}
+                    options={{ readOnly: !active, minimap: { enabled: false }, fontSize: 13.5, fontFamily: "JetBrains Mono, Consolas, monospace",
+                               scrollBeyondLastLine: false, wordWrap: "on", lineNumbersMinChars: 3, padding: { top: 10 }, tabSize: 4, automaticLayout: true }} />
+          </div>
+          {viewing && viewing.code !== null && (
+            <div className="flex min-w-0 flex-col">
+              <div className="mb-1.5 flex items-center justify-between gap-2 text-xs font-bold">
+                <span>v{viewing.n}: {SOURCE_LABEL[viewing.source] ?? viewing.source}</span>
+                <span className="flex gap-1.5">
+                  {active && <button className="btn sm" onClick={() => restore(viewing.n)}>Restore v{viewing.n}</button>}
+                  <button className="btn secondary sm" onClick={() => setViewVersion(null)}>Close</button>
+                </span>
+              </div>
+              <pre className="codeview h-[440px] max-h-none flex-1">{viewing.code}</pre>
+            </div>
+          )}
+        </div>
+      </section>
+      </div>
+
+      {/* bottom row: chat (wider, shorter) + public tests */}
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1.75fr)_minmax(0,1fr)]">
+        <section className="card flex flex-col p-4" aria-labelledby="chat-h">
+          <div className="flex flex-wrap items-baseline gap-x-3">
+            <h2 id="chat-h" className="text-base">Assistant</h2>
+            <p className="muted text-xs font-semibold">{state.session.provider === "mock" ? "Offline demo model" : state.session.model}. Sees the task, your code and the latest public results.</p>
+          </div>
+          <div className="chat mt-2 h-[210px]" ref={chatRef} aria-live="polite">
+            {state.prompts.length === 0 && <div className="empty">Describe what to build. Inputs, outputs and edge cases up front save rounds and tokens.</div>}
+            {state.prompts.map((p) => (
+              <div key={p.n} className="contents">
+                <div className="msg user">{p.text}<div className="mt-1 text-[11px] font-bold opacity-70">{p.phase === "debug" ? "Debug prompt" : `Prompt ${p.n}`}</div></div>
+                <Reply p={p} />
+              </div>
+            ))}
+            {sending && <div className="msg bot"><span className="skeleton p-0">Writing…</span></div>}
+          </div>
+          {active && (
+            <div className="mt-2 flex flex-col gap-1.5">
+              <div className="flex items-stretch gap-2">
                 <label className="sr-only" htmlFor="prompt">Prompt</label>
-                <textarea id="prompt" className="field min-h-[78px]" value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={8000}
+                <textarea id="prompt" className="field min-h-[56px] flex-1" rows={2} value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={8000}
                           placeholder={state.session.phase === "debug" ? "Which test fails, what did it return, what did you expect?" : "What should the function do?"}
                           onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); } }} />
-                <div className="flex flex-wrap items-center gap-2">
-                  <button className="btn" onClick={send} disabled={sending || !draft.trim() || state.meter.remaining <= 0}>{icons.send}Send</button>
-                  {shownEst ? (
-                    <span className="text-xs font-bold text-muted tabular-nums" aria-live="polite">
-                      <b className="text-ink">{fmt(shownEst.tokens)}</b> tokens in this prompt, <b className="text-ink">≈ {fmt(shownEst.request_estimate)}</b> for the request
-                    </span>
-                  ) : <span className="text-xs font-bold text-muted">Ctrl+Enter sends</span>}
+                <button className="btn h-auto" onClick={send} disabled={sending || !draft.trim() || state.meter.remaining <= 0}>{icons.send}Send</button>
+              </div>
+              {shownEst ? (
+                <span className="text-xs font-bold text-muted tabular-nums" aria-live="polite">
+                  <b className="text-ink">{fmt(shownEst.tokens)}</b> tokens in this prompt, <b className="text-ink">≈ {fmt(shownEst.request_estimate)}</b> for the request. Ctrl+Enter sends.
+                </span>
+              ) : <span className="text-xs font-bold text-muted">Ctrl+Enter sends. Hover the bar on the right for your token budget.</span>}
+              {shownEst?.hints.map((h) => <div key={h.id} className={`hint ${h.severity}`}><i aria-hidden /><span>{h.text}{h.saving ? ` Saves about ${fmt(h.saving)} tokens.` : ""}</span></div>)}
+              {shownEst?.compressed && (
+                <div className="flex flex-wrap items-center gap-2 bg-lime px-3 py-1.5 text-sm font-semibold">
+                  <span className="min-w-0 flex-1">A shorter version keeps the meaning and saves {fmt(shownEst.compressed.saving)} tokens.</span>
+                  <button className="btn sm" onClick={() => setDraft(shownEst.compressed!.text)}>Use it</button>
                 </div>
-                {shownEst?.hints.map((h) => <div key={h.id} className={`hint ${h.severity}`}><i aria-hidden /><span>{h.text}{h.saving ? ` Saves about ${fmt(h.saving)} tokens.` : ""}</span></div>)}
-                {shownEst?.compressed && (
-                  <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-lime px-3 py-2 text-sm font-semibold">
-                    <span className="min-w-0 flex-1">A shorter version keeps the meaning and saves {fmt(shownEst.compressed.saving)} tokens.</span>
-                    <button className="btn sm" onClick={() => setDraft(shownEst.compressed!.text)}>Use it</button>
-                  </div>
-                )}
-              </div>
-            )}
-          </section>
-        </div>
-
-        {/* column 2: code + tests */}
-        <div className="flex min-w-0 flex-col gap-4">
-          <section className={`card p-5 ${wiggle ? "wiggle-once" : ""}`} key={`code-${wiggle}`} aria-labelledby="code-h">
-            <div className="mb-3 flex items-center justify-between gap-2">
-              <h2 id="code-h">Code <span className="tagline align-middle">v{state.code_version}</span></h2>
-              {active && <span className="text-xs font-bold text-muted" aria-live="polite">{saved === "saved" ? "Saved" : saved === "saving" ? "Saving…" : "Unsaved changes"}</span>}
+              )}
             </div>
-            <div className="editor-wrap">
-              <Editor height="300px" language="python" value={code} onChange={onCode}
-                      options={{ readOnly: !active, minimap: { enabled: false }, fontSize: 13.5, fontFamily: "JetBrains Mono, Consolas, monospace",
-                                 scrollBeyondLastLine: false, wordWrap: "on", lineNumbersMinChars: 3, padding: { top: 10 }, tabSize: 4, automaticLayout: true }} />
-            </div>
-          </section>
+          )}
+        </section>
 
-          <section className={`tile ${allPass ? "tile-teal" : lastRun ? "tile-sun" : "tile-lime"} p-5`} aria-labelledby="tests-h">
-            <div className="flex flex-wrap items-end justify-between gap-2">
-              <div>
-                <h2 id="tests-h">Public tests</h2>
-                <p className="text-sm font-semibold opacity-80">{lastRun && !runIsCurrent ? "Last run was on an earlier version. " : ""}{ch.hidden_test_count} hidden tests run when you submit.</p>
-              </div>
-              <div className="num text-4xl">{lastRun ? `${lastRun.public_passed}/${lastRun.public_total}` : "–"}</div>
+        <section className={`tile ${allPass ? "tile-teal" : lastRun ? "tile-sun" : "tile-lime"} flex flex-col p-4`} aria-labelledby="tests-h">
+          <div className="flex flex-wrap items-end justify-between gap-2">
+            <div>
+              <h2 id="tests-h" className="text-base">Public tests</h2>
+              <p className="text-xs font-semibold opacity-80">{lastRun && !runIsCurrent ? "Last run was on an earlier version. " : ""}{ch.hidden_test_count} hidden tests run when you submit.</p>
             </div>
-            <ul className="tlist mt-3 rounded-[18px] bg-white px-3 py-1">
-              {(lastRun?.results.filter((r) => r.visibility === "public") ?? ch.public_tests.map((t) => ({ id: t.id, name: t.name, status: "pending", passed: false, message: "" }))).map((r) => (
-                <li key={r.id}>
-                  <span className={`pill ${r.passed ? "pass" : r.status}`}>{r.passed ? "pass" : r.status === "pending" ? "not run" : r.status.replace("_", " ")}</span>
-                  <span className="font-bold">{r.name}</span>
-                  {!r.passed && r.message && <pre>{r.message}</pre>}
-                </li>
-              ))}
-            </ul>
-          </section>
-        </div>
-
-        {/* column 3: budget + history */}
-        <aside className="flex min-w-0 flex-col gap-4" aria-label="Budget and history">
-          <TokenMeter meter={state.meter} pendingTokens={shownEst?.request_estimate ?? 0} />
-          <section className="card p-5" aria-labelledby="hist-h">
-            <div className="flex items-center justify-between"><h2 id="hist-h">History</h2><span className="tagline">{state.versions.length} versions</span></div>
-            <ol className="mt-2">
-              {[...state.versions].reverse().map((v) => (
-                <li key={v.n} className="rowline flex items-center gap-2.5 py-2">
-                  <span className={`grid size-8 flex-none place-items-center rounded-full border-2 border-ink text-xs font-extrabold ${v.source === "regression" ? "bg-bubble" : v.source === "ai" ? "bg-sun" : v.source === "manual" ? "bg-teal" : "bg-white"}`}>v{v.n}</span>
-                  <span className="min-w-0 flex-1 text-sm">
-                    <b>{SOURCE_LABEL[v.source] ?? v.source}</b>
-                    <span className="block text-xs font-semibold text-muted">{new Date(v.ts * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}{v.locked ? ", locked while debugging" : ""}</span>
-                  </span>
-                  {v.locked ? <span aria-label="Locked" className="text-muted [&_svg]:size-4">{icons.lock}</span> :
-                    v.code !== null && v.n !== state.code_version && (
-                      <button className="btn secondary sm" onClick={() => setViewVersion(viewVersion === v.n ? null : v.n)} aria-expanded={viewVersion === v.n}>{viewVersion === v.n ? "Hide" : "View"}</button>
-                    )}
-                </li>
-              ))}
-            </ol>
-            {viewing && viewing.code !== null && (
-              <div className="mt-2">
-                <pre className="codeview">{viewing.code}</pre>
-                {active && <button className="btn sm mt-2" onClick={() => restore(viewing.n)}>Restore v{viewing.n}</button>}
-              </div>
-            )}
-          </section>
-        </aside>
+            <div className="num text-3xl">{lastRun ? `${lastRun.public_passed}/${lastRun.public_total}` : "–"}</div>
+          </div>
+          <ul className="tlist mt-2 flex-1 overflow-y-auto bg-white px-3 py-1">
+            {(lastRun?.results.filter((r) => r.visibility === "public") ?? ch.public_tests.map((t) => ({ id: t.id, name: t.name, status: "pending", passed: false, message: "" }))).map((r) => (
+              <li key={r.id}>
+                <span className={`pill ${r.passed ? "pass" : r.status}`}>{r.passed ? "pass" : r.status === "pending" ? "not run" : r.status.replace("_", " ")}</span>
+                <span className="font-bold">{r.name}</span>
+                {!r.passed && r.message && <pre>{r.message}</pre>}
+              </li>
+            ))}
+          </ul>
+        </section>
       </div>
+
+      <TokenRail meter={state.meter} pendingTokens={shownEst?.request_estimate ?? 0} />
       <Toast msg={toast} />
-    </>
+    </div>
   );
 }
 
@@ -368,10 +382,10 @@ function ResultBanner({ state }: { state: SessionState }) {
       </div>
       <div className="grid grid-cols-2 gap-4 md:col-span-4">
         {s.components.map((c) => (
-          <Tilt key={c.key} className={`tile ${compMeta(c.key).block} flex h-full flex-col justify-between p-5`}>
+          <div key={c.key} className={`tile ${compMeta(c.key).block} flex h-full flex-col justify-between p-5`}>
             <span className="font-display text-lg font-extrabold tracking-tight">{c.label}</span>
             <span className="num mt-3 text-5xl">{c.points}<span className="ml-1 text-base">/{c.max}</span></span>
-          </Tilt>
+          </div>
         ))}
       </div>
     </section>

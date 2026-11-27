@@ -94,7 +94,7 @@ function StartInner() {
         </Reveal>
       ))}
 
-      <div className="-rotate-1 overflow-hidden rounded-[22px] bg-ink py-3 font-display text-xl font-extrabold text-lime md:col-span-6" aria-hidden>
+      <div className="overflow-hidden bg-ink py-3 font-display text-xl font-extrabold text-lime md:col-span-6" aria-hidden>
         <Marquee items={["Name the failing test", "Say what you expected", "Don't re-paste code it already has", "Ask for the smallest change", "Check the edge cases"]} />
       </div>
     </div>
