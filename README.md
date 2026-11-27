@@ -22,6 +22,17 @@ Demo path: **Scorecards → Add 5 synthetic candidates → Export to Excel**, th
 
 Tests: `cd backend; .\.venv\Scripts\python -m pytest -q` (sandbox escapes, the full candidate journey, context reduction, budget, timer, integrity, overrides, admin validation, reproducible bugs, personas, export).
 
+## Deployment (Vercel)
+
+Live at **https://codesavant-pi.vercel.app** (API: https://codesavant-api.vercel.app). Two Vercel projects deploy from this repo's `main` branch on every push:
+
+| Project | Root | What | Region |
+|---|---|---|---|
+| `codesavant` | `frontend/` | Next.js site | default |
+| `codesavant-api` | `backend/` | FastAPI on Vercel Functions (`pyproject.toml` entrypoint `app.main:app`) | `bom1` (Mumbai, next to Supabase; set in `backend/vercel.json`) |
+
+Environment variables live in each Vercel project (same names as `backend/.env` / `frontend/.env.local`; `NEXT_PUBLIC_API_URL` points at the API, `CORS_ORIGINS` at the site). Supabase Auth's site URL and redirect list include the live site. Keep `backend/pyproject.toml` dependencies in step with `requirements.txt`.
+
 ## Database (Supabase Postgres)
 
 All data lives in Supabase: identity in `auth.users` + `profiles`, and the app's tables (challenges, sessions, prompts, code versions, test runs, token ledger, scores, overrides, integrity, events, posts, likes, comments, karma) in `public`.
