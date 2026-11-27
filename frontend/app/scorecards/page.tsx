@@ -1,13 +1,14 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { PageHead } from "@/components/PageHead";
 import { Scatter } from "@/components/Scatter";
 import { ScoreBar, ScoreKey } from "@/components/ScoreBar";
-import { Topbar } from "@/components/Shell";
-import { CountUp, Toast, useToast } from "@/components/fx";
+import { CountUp, Magnetic, Reveal, Tilt, Toast, useToast } from "@/components/fx";
 import { icons } from "@/components/icons";
 import { API, api, fmt, initials, type Scorecard } from "@/lib/api";
 
+const AVATAR = ["bg-tangerine", "bg-teal", "bg-sun", "bg-bubble", "bg-lime"];
 
 export default function Scorecards() {
   const [cards, setCards] = useState<Scorecard[] | null>(null);
@@ -20,11 +21,8 @@ export default function Scorecards() {
 
   async function generate() {
     setBusy(true);
-    try {
-      await api.post("/api/demo/personas");
-      await load();
-      showToast("Five synthetic candidates finished their sessions and were scored.");
-    } catch (e) { showToast((e as Error).message); }
+    try { await api.post("/api/demo/personas"); await load(); showToast("Five synthetic candidates finished their sessions and were scored."); }
+    catch (e) { showToast((e as Error).message); }
     finally { setBusy(false); }
   }
 
@@ -38,81 +36,100 @@ export default function Scorecards() {
 
   return (
     <>
-      <Topbar title="Scorecards">
-        <span className="badge"><i />{scored.length} scored</span>
-        <span className="spacer" />
-        <button className="btn" onClick={generate} disabled={busy}>{busy ? "Running five sessions…" : "Add 5 synthetic candidates"}</button>
-        <a className="btn solid" href={`${API}/api/export.xlsx`} aria-disabled={!scored.length}>{icons.download}Export to Excel</a>
-      </Topbar>
-      {error && <div className="error-box" role="alert">{error}</div>}
+      <PageHead
+        title="Scorecards"
+        meta={<span className="sticker">{scored.length} scored</span>}
+        actions={
+          <>
+            <button className="btn secondary" onClick={generate} disabled={busy}>{busy ? "Running five sessions…" : "Add 5 synthetic candidates"}</button>
+            <Magnetic><a className="btn hot" href={`${API}/api/export.xlsx`}>{icons.download}Export to Excel</a></Magnetic>
+          </>
+        }
+      />
+      {error && <div role="alert" className="tile tile-bubble p-4 font-semibold">{error}</div>}
       {!cards && !error && <div className="skeleton" role="status">Loading scorecards…</div>}
-      {cards && scored.length === 0 && (
-        <div className="empty">No finished sessions yet. Add the five synthetic candidates to see a full cohort, or finish a session yourself.</div>
-      )}
+      {cards && scored.length === 0 && <div className="empty">No finished sessions yet. Add the five synthetic candidates to see a full cohort, or finish a session yourself.</div>}
+
       {scored.length > 0 && (
-        <div className="layout">
-          <div className="col">
-            <div className="blocks">
-              <div className="block block-sun"><span className="big"><CountUp value={avg} decimals={1} /><small>/100</small></span><span className="lbl">Average score</span></div>
-              <div className="block block-teal"><span className="big"><CountUp value={tokens} /></span><span className="lbl">Tokens used <em>by {scored.length} candidates</em></span></div>
-              <div className="block block-bubble"><span className="big"><CountUp value={saved} /></span><span className="lbl">Tokens saved <em>by context reduction</em></span></div>
-              <div className="block block-ink"><span className="big" style={{ color: "var(--lime)" }}><CountUp value={naive ? (saved / naive) * 100 : 0} /><small>%</small></span><span className="lbl">Less context sent</span></div>
-            </div>
-            <section className="card" aria-labelledby="sc-h">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-12 md:gap-5">
+          {[
+            { cls: "tile-sun", v: avg, d: 1, unit: "/100", l: "Average score" },
+            { cls: "tile-teal", v: tokens, d: 0, unit: "", l: `Tokens used by ${scored.length} candidates` },
+            { cls: "tile-bubble", v: saved, d: 0, unit: "", l: "Tokens saved by context reduction" },
+            { cls: "tile-ink", v: naive ? (saved / naive) * 100 : 0, d: 0, unit: "%", l: "Less context sent" },
+          ].map((b, i) => (
+            <Reveal key={b.l} delay={i * 0.05} className="md:col-span-3">
+              <Tilt className={`tile ${b.cls} flex h-full flex-col justify-between gap-4 p-5`}>
+                <span className="text-sm font-bold">{b.l}</span>
+                <span className={`num text-[2.6rem] ${b.cls === "tile-ink" ? "text-lime" : ""}`}><CountUp value={b.v} decimals={b.d} /><span className="ml-1 text-base">{b.unit}</span></span>
+              </Tilt>
+            </Reveal>
+          ))}
+
+          <Reveal className="md:col-span-8">
+            <section className="card h-full p-5" aria-labelledby="sc-h">
               <h2 id="sc-h">Correctness against AI usage</h2>
-              <p className="sub">Each dot is a candidate. Higher is a better score; further left means fewer tokens. Click a dot for the full scorecard.</p>
-              <div className="mt"><Scatter cards={scored} /></div>
+              <p className="muted mb-3 text-sm font-semibold">Higher is a better score; further left means fewer tokens. Click a dot for the full scorecard.</p>
+              <Scatter cards={scored} />
             </section>
-            <section aria-labelledby="cands-h">
-              <div className="card-head">
-                <h2 id="cands-h" style={{ fontSize: 17 }}>Candidates</h2>
-                <ScoreKey />
-              </div>
-              <div className="rows">
-                {scored.map((c, i) => (
-                  <article className="row" key={c.id}>
-                    <span className="ico" aria-hidden>{initials(c.candidate_name)}</span>
-                    <div>
-                      <h3>
-                        <Link href={`/review/${c.id}`}>{c.candidate_name}</Link><small>{c.persona ?? c.challenge_id}</small>
-                        {c.id === byEff[0]?.id && <span className="sticker" style={{ marginLeft: 8 }}>Most efficient</span>}
-                        {i === 0 && c.id !== byEff[0]?.id && <span className="sticker sun" style={{ marginLeft: 8 }}>Top score</span>}
-                      </h3>
-                      <p>{fmt(c.tokens.used)} tokens, {c.tokens.requests} requests, {Math.round(c.duration_min)} min{c.integrity.count ? `, ${c.integrity.count} integrity note${c.integrity.count > 1 ? "s" : ""}` : ""}{c.integrity.high > 0 ? " (needs review)" : ""}</p>
-                      <ScoreBar points={c.components} />
-                    </div>
-                    <div className="share"><b>{c.total}</b><span>of 100</span></div>
-                  </article>
-                ))}
-              </div>
-            </section>
-          </div>
-          <aside className="aside" aria-label="Efficiency ranking">
-            <section className="card">
-              <div className="head">Points per 1k tokens</div>
-              <div className="body">
+          </Reveal>
+
+          <Reveal className="md:col-span-4" delay={0.05}>
+            <section className="tile tile-lime h-full p-5" aria-labelledby="eff-h">
+              <h2 id="eff-h">Points per 1k tokens</h2>
+              <ol className="mt-3 flex flex-col gap-1.5">
                 {byEff.map((c, i) => {
                   const v = c.efficiency?.points_per_1k ?? 0;
                   const max = byEff[0].efficiency?.points_per_1k ?? 1;
                   return (
-                    <Link key={c.id} href={`/review/${c.id}`} className={`score ${i === 0 ? "champ" : ""}`}>
-                      <span className="name">{c.candidate_name}</span><span className="val">{v}</span>
-                      <span className="meter"><i style={{ width: `${(v / max) * 100}%` }} /></span>
-                      <span className="kind">{i === 0 ? "Most efficient: " : ""}{c.total} points for {fmt(c.tokens.used)} tokens</span>
-                    </Link>
+                    <li key={c.id}>
+                      <Link href={`/review/${c.id}`} className={`block rounded-2xl px-3 py-2 transition-transform hover:-translate-y-0.5 ${i === 0 ? "bg-ink text-white" : "bg-white/60"}`}>
+                        <span className="flex items-baseline justify-between gap-2"><b className="truncate">{c.candidate_name}</b><span className="num text-lg">{v}</span></span>
+                        <span className="bar mt-1 block"><i style={{ width: `${(v / max) * 100}%`, background: i === 0 ? "var(--lime)" : "var(--ink)" }} /></span>
+                      </Link>
+                    </li>
                   );
                 })}
+              </ol>
+            </section>
+          </Reveal>
+
+          <section className="card p-5 md:col-span-12" aria-labelledby="cands-h">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 id="cands-h">Candidates</h2>
+              <ScoreKey />
+            </div>
+            <ol className="mt-2">
+              {scored.map((c, i) => (
+                <li key={c.id} className="rowline grid grid-cols-[44px_minmax(0,1fr)_auto] items-center gap-3 py-3 md:grid-cols-[44px_minmax(0,14rem)_minmax(0,1fr)_auto] md:gap-5">
+                  <span className={`grid size-11 place-items-center rounded-full border-2 border-ink font-display text-sm font-extrabold ${AVATAR[i % AVATAR.length]}`} aria-hidden>{initials(c.candidate_name)}</span>
+                  <div className="min-w-0">
+                    <Link href={`/review/${c.id}`} className="font-display text-[1.05rem] font-extrabold tracking-tight hover:underline">{c.candidate_name}</Link>
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold text-muted">
+                      {c.persona ?? c.challenge_id}
+                      {c.id === byEff[0]?.id && <span className="sticker">Most efficient</span>}
+                      {i === 0 && c.id !== byEff[0]?.id && <span className="sticker sun">Top score</span>}
+                      {c.integrity.high > 0 && <span className="sticker bubble">Needs review</span>}
+                    </div>
+                  </div>
+                  <div className="col-span-3 col-start-1 row-start-2 min-w-0 md:col-span-1 md:col-start-3 md:row-start-1">
+                    <ScoreBar points={c.components} height={10} />
+                    <p className="mt-1 text-xs font-semibold text-muted">{fmt(c.tokens.used)} tokens, {c.tokens.requests} requests, {Math.round(c.duration_min)} min{c.integrity.count ? `, ${c.integrity.count} integrity note${c.integrity.count > 1 ? "s" : ""}` : ""}</p>
+                  </div>
+                  <div className="text-right"><span className="num text-[2rem]">{c.total}</span><span className="block text-[11px] font-bold text-muted">of 100</span></div>
+                </li>
+              ))}
+            </ol>
+          </section>
+
+          {live.length > 0 && (
+            <section className="card p-5 md:col-span-12" aria-labelledby="live-h">
+              <h2 id="live-h">In progress</h2>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {live.map((c) => <Link key={c.id} className="chip" href={`/session/${c.id}`}>{c.candidate_name}<span className="text-xs text-muted">{c.challenge_id}</span></Link>)}
               </div>
             </section>
-            {live.length > 0 && (
-              <section className="card">
-                <div className="head">In progress</div>
-                <div className="body">
-                  {live.map((c) => <Link key={c.id} className="check" href={`/session/${c.id}`}>{icons.play}<span><b>{c.candidate_name}</b><span className="note"> {c.challenge_id}</span></span></Link>)}
-                </div>
-              </section>
-            )}
-          </aside>
+          )}
         </div>
       )}
       <Toast msg={toast} />

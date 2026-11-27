@@ -84,7 +84,7 @@ export function LineChart({ data, series, height = 200, xUnit = "", area, hLine,
         {hLine && (
           <g>
             <line x1={M.l} x2={w - M.r} y1={Y(hLine.y)} y2={Y(hLine.y)} stroke={hLine.color ?? "var(--bad)"} strokeWidth="2" strokeDasharray="2 5" strokeLinecap="round" />
-            <text x={w - M.r} y={Y(hLine.y) - 6} textAnchor="end" style={{ fill: hLine.color ?? "var(--bad)", fontSize: 11, fontWeight: 800 }}>{hLine.label}</text>
+            <text x={w - M.r} y={Y(hLine.y) + 14} textAnchor="end" style={{ fill: hLine.color ?? "var(--bad)", fontSize: 11, fontWeight: 800 }}>{hLine.label}</text>
           </g>
         )}
         {area && <path d={`${path(area)}L${X(data[data.length - 1].x)},${Y(0)}Z`} fill={series.find((s) => s.key === area)?.color} opacity="0.14" />}

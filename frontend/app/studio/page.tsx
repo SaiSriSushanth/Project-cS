@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Topbar } from "@/components/Shell";
+import { PageHead } from "@/components/PageHead";
 import { Toast, useToast } from "@/components/fx";
 import { icons } from "@/components/icons";
 import { api, fmt, type Challenge } from "@/lib/api";
@@ -23,7 +23,7 @@ const BLANK: Full = {
   reference_solution: "def solve(x):\n    return x\n",
   known_bug: { find: "", replace: "", description: "" },
 };
-
+const RUBRIC = [["prompt_quality", "Prompt quality", "bg-tangerine"], ["prompt_improvement", "Improvement", "bg-sun"], ["test_cases", "Test cases", "bg-teal"], ["debug", "Debugging", "bg-bubble"]] as const;
 const toRows = (t: Test[]): Row[] => t.map((x) => ({ ...x, argsText: JSON.stringify(x.args), expectedText: JSON.stringify(x.expected) }));
 
 export default function Studio() {
@@ -47,6 +47,7 @@ export default function Studio() {
 
   const set = <K extends keyof Full>(k: K, v: Full[K]) => setForm((f) => (f ? { ...f, [k]: v } : f));
   const setR = (k: keyof Full["rubric"], v: number) => setForm((f) => (f ? { ...f, rubric: { ...f.rubric, [k]: v } } : f));
+  const setBug = (k: "find" | "replace" | "description", v: string) => setForm((f) => (f ? { ...f, known_bug: { find: "", replace: "", description: "", ...f.known_bug, [k]: v } } : f));
   const rubricSum = form ? form.rubric.prompt_quality + form.rubric.prompt_improvement + form.rubric.test_cases + form.rubric.debug : 0;
 
   async function save(e: React.FormEvent) {
@@ -66,105 +67,105 @@ export default function Studio() {
       const body = { ...form, tests, known_bug: form.known_bug?.find ? form.known_bug : undefined };
       const r = await api.put<{ validation: { reference_passed: number; total: number } }>(`/api/admin/challenges/${form.id}`, body);
       showToast(`Saved. The reference solution passes ${r.validation.reference_passed}/${r.validation.total} tests.`);
-      setIsNew(false);
-      loadList();
+      setIsNew(false); loadList();
     } catch (x) { setErr((x as Error).message); }
     finally { setSaving(false); }
   }
 
   return (
     <>
-      <Topbar title="Challenge studio">
-        <span className="spacer" />
-        <button className="btn solid" onClick={startNew}>New challenge</button>
-      </Topbar>
-      <div className="layout">
-        <div className="col">
-          {!form && <div className="empty">Pick a challenge on the right to edit it, or create a new one.</div>}
+      <PageHead title="Challenge studio" meta={<span className="sticker teal">Admin</span>} actions={<button className="btn hot" onClick={startNew}>New challenge</button>} />
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[300px_minmax(0,1fr)] lg:gap-5">
+        <aside className="tile tile-teal h-fit p-5" aria-label="Challenges">
+          <h2>Challenges</h2>
+          {!list && <div className="skeleton py-3">Loading…</div>}
+          <div className="mt-3 flex flex-col gap-2">
+            {list?.map((c) => {
+              const on = form?.id === c.id;
+              return (
+                <button key={c.id} onClick={() => open(c.id)} aria-pressed={on}
+                        className={`rounded-[18px] px-3.5 py-2.5 text-left transition-transform hover:-translate-y-0.5 ${on ? "bg-ink text-white" : "bg-white/70"}`}>
+                  <span className="block font-display font-extrabold tracking-tight">{c.title}</span>
+                  <span className={`block text-xs font-semibold ${on ? "text-white/75" : "text-ink/70"}`}>{c.time_limit_min} min, {fmt(c.token_budget)} tokens, {c.public_tests.length}+{c.hidden_test_count} tests</span>
+                </button>
+              );
+            })}
+          </div>
+        </aside>
+
+        <div className="min-w-0">
+          {!form && <div className="empty">Pick a challenge to edit it, or create a new one.</div>}
           {form && (
-            <form className="card" onSubmit={save} aria-labelledby="ed-h">
-              <div className="card-head">
-                <div><h2 id="ed-h">{isNew ? "New challenge" : form.title}</h2><p className="sub">Saving runs the reference solution against every test. A challenge whose reference fails is rejected.</p></div>
-                {!isNew && <Link className="btn" href={`/?challenge=${form.id}`}>{icons.play}Launch</Link>}
-              </div>
-              <div className="form-grid">
-                <label className="field"><span>Id (used in links)</span><input className="input" value={form.id} disabled={!isNew} pattern="[a-z0-9-]{3,40}" onChange={(e) => set("id", e.target.value)} /></label>
-                <label className="field"><span>Title</span><input className="input" value={form.title} onChange={(e) => set("title", e.target.value)} required /></label>
-                <label className="field"><span>Language</span><select className="select" value={form.language} onChange={(e) => set("language", e.target.value)}><option value="python">Python 3</option></select></label>
-                <label className="field"><span>Time limit (minutes)</span><input className="input" type="number" min={5} max={240} value={form.time_limit_min} onChange={(e) => set("time_limit_min", Number(e.target.value))} /></label>
-                <label className="field"><span>Token budget</span><input className="input" type="number" min={1000} step={500} value={form.token_budget} onChange={(e) => set("token_budget", Number(e.target.value))} /></label>
-              </div>
-              <label className="field mt"><span>One-line summary</span><input className="input" value={form.summary} onChange={(e) => set("summary", e.target.value)} /></label>
-              <label className="field mt"><span>Statement shown to the candidate</span><textarea className="textarea" rows={4} value={form.statement} onChange={(e) => set("statement", e.target.value)} required /></label>
-              <div className="form-grid mt">
-                <label className="field"><span>Function name</span><input className="input mono" value={form.function_name} onChange={(e) => set("function_name", e.target.value)} required /></label>
-                <label className="field" style={{ gridColumn: "span 2" }}><span>Signature</span><input className="input mono" value={form.signature} onChange={(e) => set("signature", e.target.value)} required /></label>
+            <form className="card p-5 md:p-6" onSubmit={save} aria-labelledby="ed-h">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div><h2 id="ed-h">{isNew ? "New challenge" : form.title}</h2><p className="muted text-sm font-semibold">Saving runs the reference solution against every test. If it fails any, the save is rejected.</p></div>
+                {!isNew && <Link className="btn secondary sm" href={`/?challenge=${form.id}`}>{icons.play}Launch</Link>}
               </div>
 
-              <h3 className="section-title">Scoring rubric</h3>
-              <div className="form-grid mt">
-                {([["prompt_quality", "Prompt quality"], ["prompt_improvement", "Prompt improvement"], ["test_cases", "Test cases"], ["debug", "Debug test cases"]] as const).map(([k, l]) => (
-                  <label className="field" key={k}><span>{l}</span><input className="input" type="number" min={0} max={100} value={form.rubric[k]} onChange={(e) => setR(k, Number(e.target.value))} /></label>
+              <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                <label><span className="lbl">Id (used in links)</span><input className="field" value={form.id} disabled={!isNew} pattern="[a-z0-9-]{3,40}" onChange={(e) => set("id", e.target.value)} /></label>
+                <label><span className="lbl">Title</span><input className="field" value={form.title} onChange={(e) => set("title", e.target.value)} required /></label>
+                <label><span className="lbl">Language</span><select className="field" value={form.language} onChange={(e) => set("language", e.target.value)}><option value="python">Python 3</option></select></label>
+                <label><span className="lbl">Time limit (minutes)</span><input className="field" type="number" min={5} max={240} value={form.time_limit_min} onChange={(e) => set("time_limit_min", Number(e.target.value))} /></label>
+                <label><span className="lbl">Token budget</span><input className="field" type="number" min={1000} step={500} value={form.token_budget} onChange={(e) => set("token_budget", Number(e.target.value))} /></label>
+                <label><span className="lbl">Function name</span><input className="field mono" value={form.function_name} onChange={(e) => set("function_name", e.target.value)} required /></label>
+              </div>
+              <label className="mt-3 block"><span className="lbl">Signature</span><input className="field mono" value={form.signature} onChange={(e) => set("signature", e.target.value)} required /></label>
+              <label className="mt-3 block"><span className="lbl">One-line summary</span><input className="field" value={form.summary} onChange={(e) => set("summary", e.target.value)} /></label>
+              <label className="mt-3 block"><span className="lbl">Statement shown to the candidate</span><textarea className="field" rows={4} value={form.statement} onChange={(e) => set("statement", e.target.value)} required /></label>
+
+              <div className="mt-6 flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-lg">Scoring rubric</h3>
+                <span className={`sticker ${rubricSum !== 100 ? "bubble" : ""}`} aria-live="polite">{rubricSum}/100{rubricSum !== 100 ? ", must total 100" : ""}</span>
+              </div>
+              <div className="mt-2 grid grid-cols-2 gap-3 md:grid-cols-5">
+                {RUBRIC.map(([k, l, bg]) => (
+                  <label key={k} className={`rounded-[18px] p-3 ${bg}`}><span className="lbl">{l}</span><input className="field sm" type="number" min={0} max={100} value={form.rubric[k]} onChange={(e) => setR(k, Number(e.target.value))} /></label>
                 ))}
-                <label className="field"><span>Hidden test weight</span><input className="input" type="number" min={1} max={5} step={0.5} value={form.rubric.hidden_weight} onChange={(e) => setR("hidden_weight", Number(e.target.value))} /></label>
+                <label className="rounded-[18px] bg-bg p-3"><span className="lbl">Hidden test weight</span><input className="field sm" type="number" min={1} max={5} step={0.5} value={form.rubric.hidden_weight} onChange={(e) => setR("hidden_weight", Number(e.target.value))} /></label>
               </div>
-              <p className={`sum mt ${rubricSum !== 100 ? "bad" : ""}`} aria-live="polite">Total {rubricSum}/100{rubricSum !== 100 ? ": the weights must add up to 100" : ""}</p>
 
-              <h3 className="section-title">Tests</h3>
-              <p className="note">Arguments are a JSON list passed to the function; expected is any JSON value. Hidden tests only run at submission and their contents are never shown to candidates or the AI.</p>
-              <div className="table-scroll mt">
-                <table className="test-table">
-                  <thead><tr><th>Id</th><th>Name</th><th>Arguments</th><th>Expected</th><th>Visibility</th><th><span className="sr-only">Remove</span></th></tr></thead>
+              <h3 className="mt-6 text-lg">Tests</h3>
+              <p className="muted text-sm font-semibold">Arguments are a JSON list passed to the function; expected is any JSON value. Hidden tests run only at submission and are never shown to candidates or the AI.</p>
+              <div className="mt-2 overflow-x-auto">
+                <table className="w-full border-separate border-spacing-y-1.5 text-sm">
+                  <thead><tr className="text-left text-xs text-muted"><th className="px-1">Id</th><th className="px-1">Name</th><th className="px-1">Arguments</th><th className="px-1">Expected</th><th className="px-1">Visibility</th><th><span className="sr-only">Remove</span></th></tr></thead>
                   <tbody>
                     {rows.map((r, i) => {
                       const upd = (patch: Partial<Row>) => setRows((rs) => rs.map((x, j) => (j === i ? { ...x, ...patch } : x)));
                       return (
                         <tr key={i}>
-                          <td style={{ width: 70 }}><input className="input" aria-label="Test id" value={r.id} onChange={(e) => upd({ id: e.target.value })} /></td>
-                          <td style={{ minWidth: 180 }}><input className="input" aria-label="Test name" value={r.name} onChange={(e) => upd({ name: e.target.value })} /></td>
-                          <td className="mono" style={{ minWidth: 200 }}><input className="input" aria-label="Arguments (JSON list)" value={r.argsText} onChange={(e) => upd({ argsText: e.target.value })} /></td>
-                          <td className="mono" style={{ minWidth: 140 }}><input className="input" aria-label="Expected (JSON)" value={r.expectedText} onChange={(e) => upd({ expectedText: e.target.value })} /></td>
-                          <td><select className="select" aria-label="Visibility" value={r.visibility} onChange={(e) => upd({ visibility: e.target.value as Test["visibility"] })}><option value="public">Public</option><option value="hidden">Hidden</option></select></td>
-                          <td><button type="button" className="btn small" onClick={() => setRows((rs) => rs.filter((_, j) => j !== i))} aria-label={`Remove test ${r.id}`}>Remove</button></td>
+                          <td className="w-16 px-1"><input className="field sm" aria-label="Test id" value={r.id} onChange={(e) => upd({ id: e.target.value })} /></td>
+                          <td className="min-w-[170px] px-1"><input className="field sm" aria-label="Test name" value={r.name} onChange={(e) => upd({ name: e.target.value })} /></td>
+                          <td className="min-w-[190px] px-1"><input className="field sm mono" aria-label="Arguments (JSON list)" value={r.argsText} onChange={(e) => upd({ argsText: e.target.value })} /></td>
+                          <td className="min-w-[130px] px-1"><input className="field sm mono" aria-label="Expected (JSON)" value={r.expectedText} onChange={(e) => upd({ expectedText: e.target.value })} /></td>
+                          <td className="px-1"><select className="field sm" aria-label="Visibility" value={r.visibility} onChange={(e) => upd({ visibility: e.target.value as Test["visibility"] })}><option value="public">Public</option><option value="hidden">Hidden</option></select></td>
+                          <td className="px-1"><button type="button" className="btn ghost sm" onClick={() => setRows((rs) => rs.filter((_, j) => j !== i))} aria-label={`Remove test ${r.id}`}>Remove</button></td>
                         </tr>
                       );
                     })}
                   </tbody>
                 </table>
               </div>
-              <button type="button" className="btn small mt" onClick={() => setRows((rs) => [...rs, { id: `t${rs.length + 1}`, name: "", args: [], expected: null, visibility: "hidden", argsText: "[]", expectedText: "null" }])}>Add test</button>
+              <button type="button" className="btn secondary sm mt-1" onClick={() => setRows((rs) => [...rs, { id: `t${rs.length + 1}`, name: "", args: [], expected: null, visibility: "hidden", argsText: "[]", expectedText: "null" }])}>Add test</button>
 
-              <label className="field mt" style={{ marginTop: 24 }}><span>Reference solution</span><textarea className="textarea code" rows={10} value={form.reference_solution} onChange={(e) => set("reference_solution", e.target.value)} spellCheck={false} /></label>
+              <label className="mt-6 block"><span className="lbl">Reference solution</span><textarea className="field mono" rows={9} value={form.reference_solution} onChange={(e) => set("reference_solution", e.target.value)} spellCheck={false} /></label>
 
-              <h3 className="section-title">Fallback bug</h3>
-              <p className="note">Normally the bug is generated from the candidate&apos;s own code by a small mutation (seeded, so it can be reproduced). If no mutation breaks a public test, this text replacement is used instead.</p>
-              <div className="form-grid mt">
-                <label className="field"><span>Find</span><input className="input mono" value={form.known_bug?.find ?? ""} onChange={(e) => set("known_bug", { ...(form.known_bug ?? { replace: "", description: "" }), find: e.target.value } as Full["known_bug"])} /></label>
-                <label className="field"><span>Replace with</span><input className="input mono" value={form.known_bug?.replace ?? ""} onChange={(e) => set("known_bug", { ...(form.known_bug ?? { find: "", description: "" }), replace: e.target.value } as Full["known_bug"])} /></label>
-                <label className="field"><span>What it breaks</span><input className="input" value={form.known_bug?.description ?? ""} onChange={(e) => set("known_bug", { ...(form.known_bug ?? { find: "", replace: "" }), description: e.target.value } as Full["known_bug"])} /></label>
+              <div className="mt-6 rounded-[22px] bg-bubble/35 p-4">
+                <h3 className="text-lg">Fallback bug</h3>
+                <p className="text-sm font-semibold">The bug is normally a small seeded mutation of the candidate&apos;s own code. If no mutation breaks a public test, this text replacement is used instead.</p>
+                <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <label><span className="lbl">Find</span><input className="field mono" value={form.known_bug?.find ?? ""} onChange={(e) => setBug("find", e.target.value)} /></label>
+                  <label><span className="lbl">Replace with</span><input className="field mono" value={form.known_bug?.replace ?? ""} onChange={(e) => setBug("replace", e.target.value)} /></label>
+                  <label><span className="lbl">What it breaks</span><input className="field" value={form.known_bug?.description ?? ""} onChange={(e) => setBug("description", e.target.value)} /></label>
+                </div>
               </div>
 
-              {err && <div className="error-box mt" role="alert">{err}</div>}
-              <div className="flex mt" style={{ marginTop: 22 }}>
-                <button className="btn solid big" type="submit" disabled={saving || rubricSum !== 100}>{saving ? "Checking the reference…" : "Save and validate"}</button>
-              </div>
+              {err && <div role="alert" className="mt-4 rounded-2xl bg-bubble px-3 py-2 text-sm font-semibold">{err}</div>}
+              <button className="btn hot mt-5" type="submit" disabled={saving || rubricSum !== 100}>{saving ? "Checking the reference…" : "Save and validate"}</button>
             </form>
           )}
         </div>
-        <aside className="aside" aria-label="Challenges">
-          <section className="card">
-            <div className="head">Challenges</div>
-            <div className="body">
-              {!list && <div className="skeleton">Loading…</div>}
-              {list?.map((c) => (
-                <button key={c.id} className={`score ${form?.id === c.id ? "champ" : ""}`} style={{ border: form?.id === c.id ? undefined : 0, textAlign: "left", cursor: "pointer" }} onClick={() => open(c.id)} aria-pressed={form?.id === c.id}>
-                  <span className="name">{c.title}</span><span className="val">{c.time_limit_min}m</span>
-                  <span className="kind">{fmt(c.token_budget)} tokens, {c.public_tests.length} public and {c.hidden_test_count} hidden tests</span>
-                </button>
-              ))}
-            </div>
-          </section>
-        </aside>
       </div>
       <Toast msg={toast} />
     </>

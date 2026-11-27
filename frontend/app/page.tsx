@@ -1,9 +1,17 @@
 "use client";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
-import { Topbar } from "@/components/Shell";
+import { CountUp, Magnetic, Marquee, Reveal, Tilt } from "@/components/fx";
 import { icons } from "@/components/icons";
 import { api, fmt, type Challenge, type SessionState } from "@/lib/api";
+
+const SCORING = [
+  { cls: "tile-tangerine", pts: 40, label: "Prompt quality", text: "Clear specs, edge cases, evidence and lean context." },
+  { cls: "tile-sun", pts: 10, label: "Improvement", text: "Each round uses what the tests told you." },
+  { cls: "tile-teal", pts: 30, label: "Test cases", text: "Public and hidden tests. Hidden ones count double." },
+  { cls: "tile-bubble", pts: 20, label: "Debugging", text: "Fix the regression without breaking anything else." },
+];
+const CHALLENGE_COLORS = ["var(--sun)", "var(--teal)", "var(--bubble)", "var(--lime)"];
 
 function StartInner() {
   const router = useRouter();
@@ -19,97 +27,77 @@ function StartInner() {
       .then((c) => { setChallenges(c); setSelected((s) => s || c[0]?.id || ""); })
       .catch((e) => setError(e.message));
   }, []);
-
   const ch = challenges?.find((c) => c.id === selected);
 
   async function start(e: React.FormEvent) {
     e.preventDefault();
     if (!name.trim() || !selected) return;
-    setBusy(true);
-    setError(null);
+    setBusy(true); setError(null);
     try {
       const s = await api.post<SessionState>("/api/sessions", { candidate_name: name.trim(), challenge_id: selected });
       router.push(`/session/${s.session.id}`);
-    } catch (err) {
-      setError((err as Error).message);
-      setBusy(false);
-    }
+    } catch (err) { setError((err as Error).message); setBusy(false); }
   }
 
   return (
-    <>
-      <Topbar title="Start an assessment" />
-      <div className="layout">
-        <div className="col">
-          <form className="card" onSubmit={start} aria-labelledby="start-h">
-            <h2 id="start-h">Who is taking the challenge?</h2>
-            <p className="sub">You will solve one task by prompting the built-in AI assistant, then debug a regression we introduce once your tests pass.</p>
-            <div className="form-grid mt">
-              <label className="field">
-                <span>Your name</span>
-                <input className="input" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" required maxLength={80} />
-              </label>
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-6 md:gap-5">
+      <section className="tile tile-tangerine mesh grain relative overflow-hidden md:col-span-6">
+        <div className="relative z-10 grid gap-6 p-6 md:grid-cols-[1.25fr_1fr] md:p-9">
+          <div className="flex flex-col justify-between gap-6">
+            <span className="sticker self-start">AI-assisted coding assessment</span>
+            <div>
+              <h1 className="mega break-words">Show how you build with AI.</h1>
+              <p className="mt-4 max-w-md text-lg font-semibold">Guide the assistant to a solution, keep the tests green, then track down the bug we slip into your code. Every token counts.</p>
             </div>
-            <fieldset className="mt" style={{ border: 0, padding: 0, margin: "18px 0 0" }}>
-              <legend className="field"><span>Challenge</span></legend>
-              {!challenges && !error && <div className="skeleton" role="status">Loading challenges…</div>}
-              <div className="rows mt">
-                {challenges?.map((c) => (
-                  <label key={c.id} className="row" style={{ cursor: "pointer", ["--fill" as string]: c.id === selected ? "var(--page-soft)" : undefined }}>
-                    <span className="ico" aria-hidden>{c.title[0]}</span>
-                    <span>
-                      <span className="h3">{c.title}<small>{c.language}</small></span>
-                      <span className="p">{c.summary}</span>
-                      <span className="tags">
-                        <span className="tag">{c.time_limit_min} min</span>
-                        <span className="tag">{fmt(c.token_budget)} token budget</span>
-                        <span className="tag">{c.public_tests.length} public, {c.hidden_test_count} hidden tests</span>
+          </div>
+          <form onSubmit={start} className="rounded-[24px] bg-white p-5 text-ink shadow-[6px_6px_0_var(--ink)] md:p-6" aria-labelledby="start-h">
+            <h2 id="start-h">Start a session</h2>
+            <label className="lbl mt-4" htmlFor="name">Your name</label>
+            <input id="name" className="field" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" required maxLength={80} />
+            <fieldset className="mt-4">
+              <legend className="lbl">Challenge</legend>
+              {!challenges && !error && <div className="skeleton py-3" role="status">Loading challenges…</div>}
+              <div className="flex flex-col gap-2">
+                {challenges?.map((c, i) => {
+                  const on = c.id === selected;
+                  return (
+                    <label key={c.id} className={`flex cursor-pointer items-center gap-3 rounded-[18px] border-2 px-3 py-2.5 transition-transform ${on ? "border-ink" : "border-line hover:-translate-y-0.5"}`}
+                           style={on ? { background: CHALLENGE_COLORS[i % CHALLENGE_COLORS.length] } : undefined}>
+                      <input type="radio" name="challenge" value={c.id} checked={on} onChange={() => setSelected(c.id)} className="size-4 accent-[var(--ink)]" />
+                      <span className="min-w-0 flex-1">
+                        <span className="block font-display text-[1.02rem] font-extrabold tracking-tight">{c.title}</span>
+                        <span className="block text-xs font-semibold opacity-80">{c.time_limit_min} min, {fmt(c.token_budget)} tokens, {c.public_tests.length} public + {c.hidden_test_count} hidden tests</span>
                       </span>
-                    </span>
-                    <input type="radio" name="challenge" value={c.id} checked={c.id === selected} onChange={() => setSelected(c.id)}
-                           style={{ width: 22, height: 22, accentColor: "var(--page)" }} aria-label={c.title} />
-                  </label>
-                ))}
+                    </label>
+                  );
+                })}
               </div>
             </fieldset>
-            {error && <div className="error-box mt" role="alert">{error}</div>}
-            <div className="flex mt" style={{ marginTop: 22 }}>
-              <button className="btn solid big" type="submit" disabled={busy || !name.trim() || !selected}>
-                {icons.play}{busy ? "Starting…" : "Start the timer"}
-              </button>
-              {ch && <span className="note">The clock starts now and runs for {ch.time_limit_min} minutes.</span>}
+            {error && <div role="alert" className="mt-3 rounded-2xl bg-bubble px-3 py-2 text-sm font-semibold">{error}</div>}
+            <div className="mt-5 flex flex-wrap items-center gap-3">
+              <Magnetic><button className="btn hot" type="submit" disabled={busy || !name.trim() || !selected}>{icons.play}{busy ? "Starting…" : "Start the timer"}</button></Magnetic>
+              {ch && <span className="muted text-sm font-semibold">Runs for {ch.time_limit_min} minutes.</span>}
             </div>
           </form>
         </div>
-        <aside className="aside" aria-label="How scoring works">
-          <section className="card">
-            <div className="head">How you are scored</div>
-            <div className="body">
-              <div className="blocks" style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8 }}>
-                {[
-                  ["block-tangerine", 40, "Prompt quality", "Clear specs, edge cases, evidence, lean context"],
-                  ["block-sun", 10, "Improvement", "Each round uses what the tests said"],
-                  ["block-teal", 30, "Test cases", "Public and hidden; hidden count double"],
-                  ["block-bubble", 20, "Debugging", "Fix the regression, break nothing else"],
-                ].map(([cls, p, l, d]) => (
-                  <div className={`block ${cls}`} key={l as string}>
-                    <span className="big">{p}</span>
-                    <span className="lbl">{l}</span>
-                    <span style={{ display: "block", fontSize: 12, fontWeight: 600, marginTop: 2, lineHeight: 1.35 }}>{d}</span>
-                  </div>
-                ))}
-              </div>
+      </section>
+
+      {SCORING.map((s, i) => (
+        <Reveal key={s.label} delay={i * 0.05} className="md:col-span-3 lg:col-span-3 xl:col-span-3">
+          <Tilt className={`tile ${s.cls} flex h-full flex-col justify-between gap-3 p-5`}>
+            <div className="flex items-baseline justify-between gap-3">
+              <span className="font-display text-xl font-extrabold tracking-tight">{s.label}</span>
+              <span className="num text-5xl"><CountUp value={s.pts} /><span className="ml-1 text-base">pts</span></span>
             </div>
-          </section>
-          <section className="card">
-            <div className="head">Tokens are a budget</div>
-            <div className="body">
-              <p className="note">Every prompt and reply spends tokens. The meter shows what is left and warns you before you run out. Short, specific prompts that point at a failing test go furthest.</p>
-            </div>
-          </section>
-        </aside>
+            <p className="font-semibold">{s.text}</p>
+          </Tilt>
+        </Reveal>
+      ))}
+
+      <div className="-rotate-1 overflow-hidden rounded-[22px] bg-ink py-3 font-display text-xl font-extrabold text-lime md:col-span-6" aria-hidden>
+        <Marquee items={["Name the failing test", "Say what you expected", "Don't re-paste code it already has", "Ask for the smallest change", "Check the edge cases"]} />
       </div>
-    </>
+    </div>
   );
 }
 

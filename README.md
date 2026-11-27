@@ -34,7 +34,7 @@ Tests: `cd backend; .\.venv\Scripts\python -m pytest -q` (sandbox escapes, the f
 | Scoring | `backend/app/scoring.py` | Rules (40%) blended with an OpenAI judge (60%) when a key is set; one batched judge call per session; prompt-injection attempts are flagged and judged by rules only. Every point carries a reason and evidence. |
 | Synthetic candidates | `backend/app/personas.py` | Five scripted personas driven through the real pipeline on a simulated clock with fixed bug seeds, so the cohort is reproducible. |
 | Excel export | `backend/app/export.py` | Summary with native charts, score explanations, prompt history, token ledger, final tests, integrity log. |
-| UI | `frontend/` | Next.js 16, Sketchbook design system (playful-ui-systems skill), dependency-free charts. Pages: start, workspace, studio, scorecards, review. |
+| UI | `frontend/` | Next.js 16, Tailwind v4, `motion`; Fresh Press design system (playful-ui-systems skill): flat colour tiles, ink-on-colour, springy motion, no 3D. Score components keep one colour each (tangerine prompt quality, sun improvement, teal tests, bubble debug). Dependency-free SVG charts. Pages: start, workspace, studio, scorecards, review. |
 
 ## Known limits
 

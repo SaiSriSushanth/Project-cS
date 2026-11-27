@@ -2,10 +2,10 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { Topbar } from "@/components/Shell";
-import { CountUp, Toast, useToast } from "@/components/fx";
+import { PageHead } from "@/components/PageHead";
+import { COMPONENTS, compMeta } from "@/components/ScoreBar";
+import { CountUp, Reveal, Toast, useToast } from "@/components/fx";
 import { icons } from "@/components/icons";
-import { compMeta } from "@/components/ScoreBar";
 import { API, api, fmt, type Component, type Meter, type Score } from "@/lib/api";
 
 type Review = {
@@ -14,7 +14,7 @@ type Review = {
   versions: { n: number; code: string; source: string; ts: number }[];
   events: { id: number; ts: number; type: string; payload: Record<string, unknown> }[];
   integrity: { type: string; severity: string; detail: string; ts: number }[];
-  ledger: { purpose: string; naive_tokens: number; sent_tokens: number; output_tokens: number; cached_tokens: number; layers: { techniques?: string[] } }[];
+  ledger: { purpose: string; layers: { techniques?: string[] } }[];
   meter: Meter;
   score: Score | null;
 };
@@ -49,143 +49,149 @@ export default function ReviewPage() {
   const load = useCallback(() => api.get<Review>(`/api/review/${id}`).then((d) => { setData(d); setCodeN((n) => n ?? d.versions.at(-1)?.n ?? null); }).catch((e) => setError(e.message)), [id]);
   useEffect(() => { load(); }, [load]);
 
-  if (error) return <div className="error-box" role="alert">{error}</div>;
+  if (error) return <div role="alert" className="tile tile-bubble p-5 font-semibold">{error}</div>;
   if (!data) return <div className="skeleton" role="status">Loading the scorecard…</div>;
   const s = data.score;
   const t0 = data.session.started_at;
   const code = data.versions.find((v) => v.n === codeN);
+  const techniques = [...new Set(data.ledger.flatMap((l) => l.layers.techniques ?? []))];
 
   return (
     <>
-      <Topbar title={data.session.candidate_name}>
-        <span className="badge"><i />{data.session.persona ?? data.session.challenge_id}</span>
-        <span className="badge"><i />{data.session.status}</span>
-        <span className="spacer" />
-        <Link className="btn" href="/scorecards">All scorecards</Link>
-        <a className="btn solid" href={`${API}/api/export.xlsx?ids=${data.session.id}`}>{icons.download}Export to Excel</a>
-      </Topbar>
+      <PageHead
+        title={data.session.candidate_name}
+        meta={<><span className="sticker">{data.session.persona ?? data.session.challenge_id}</span><span className="sticker white">{data.session.status}</span></>}
+        actions={<><Link className="btn secondary" href="/scorecards">All scorecards</Link><a className="btn hot" href={`${API}/api/export.xlsx?ids=${data.session.id}`}>{icons.download}Export to Excel</a></>}
+      />
       {!s && <div className="empty">This session is still in progress. The scorecard appears after it is submitted.</div>}
       {s && (
-        <div className="layout">
-          <div className="col">
-            <section className="card" aria-labelledby="paper-h">
-              <div className="card-head">
-                <div><h2 id="paper-h">Marked prompts</h2><p className="sub">Every prompt the candidate wrote, marked against the rubric. {s.judge_mode}.</p></div>
-              </div>
-              {s.prompt_marks.length === 0 ? <div className="empty">No prompts were written.</div> : (
-                <div className="paper">
-                  {s.prompt_marks.map((m) => (
-                    <article className="paper-item" key={m.n}>
-                      <span className="num" aria-hidden>{m.n}</span>
-                      <div className="q">Prompt {m.n}, {m.kind === "first" ? "first build prompt" : m.kind === "debug" ? "debugging" : "refinement"}, quality {Math.round(m.quality * 100)}%</div>
-                      <div className="txt">{m.text}</div>
-                      <div className="marks">
-                        {m.lost >= 0.5 && <span className="mark">−{m.lost} points</span>}
-                        {m.notes.map((n) => <span className="mark" key={n}>{n}</span>)}
-                        {m.notes.length === 0 && m.lost < 0.5 && <span className="mark ok">Clear, specific and economical</span>}
-                        {m.judge_evidence && <span className="note">Judge: {m.judge_evidence}</span>}
-                      </div>
-                      <div className="dimbar" aria-label="Dimension scores">
-                        {Object.entries(m.dims).map(([k, v]) => (
-                          <div key={k}>{DIM_LABEL[k] ?? k} {Math.round(v * 100)}%<i><span style={{ width: `${v * 100}%` }} /></i></div>
-                        ))}
-                      </div>
-                    </article>
-                  ))}
-                </div>
-              )}
-            </section>
-
-            <section className="card" aria-labelledby="bd-h">
-              <h2 id="bd-h">Score breakdown</h2>
-              <p className="sub">Each line shows where the points came from. Reviewers can override a component with a reason; the AI score is kept.</p>
-              {s.components.map((c) => <ComponentBlock key={c.key} c={c} sid={data.session.id} onSaved={() => { load(); showToast(`${c.label} updated.`); }} />)}
-            </section>
-
-            <section className="card" aria-labelledby="tl-h">
-              <h2 id="tl-h">Session replay</h2>
-              <p className="sub">Everything the candidate did, in order, from the event log.</p>
-              <div className="ws-grid mt">
-                <ol className="timeline">
-                  {data.events.map((e) => (
-                    <li key={e.id} className={`k-${e.type}`}>
-                      <span className="t">{((e.ts - t0) / 60).toFixed(1)}m</span>{describe(e)}
-                      {typeof e.payload.code_version === "number" && <button className="btn small" style={{ marginLeft: 8, minHeight: 30, padding: "2px 10px" }} onClick={() => setCodeN(e.payload.code_version as number)}>v{String(e.payload.code_version)}</button>}
-                    </li>
-                  ))}
-                </ol>
-                <div>
-                  <div className="flex" style={{ marginBottom: 8 }}>
-                    <label className="field grow"><span>Code version</span>
-                      <select className="select" value={codeN ?? ""} onChange={(e) => setCodeN(Number(e.target.value))}>
-                        {data.versions.map((v) => <option key={v.n} value={v.n}>v{v.n}: {v.source}</option>)}
-                      </select>
-                    </label>
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-12 md:gap-5">
+          {/* hero: total + components */}
+          <section className="tile tile-ink mesh grain relative overflow-hidden p-6 md:col-span-5" aria-labelledby="tot-h">
+            <div className="relative z-10">
+              <h2 id="tot-h" className="text-white">Total score</h2>
+              <div className="mega mt-2 text-lime"><CountUp value={s.total} decimals={1} /></div>
+              <p className="muted text-sm font-semibold">out of 100. {s.judge_mode}.</p>
+              <div className="mt-4 flex flex-col gap-2.5">
+                {s.components.map((c) => (
+                  <div key={c.key}>
+                    <div className="flex justify-between text-sm font-bold"><span>{c.label}</span><span className="tabular-nums">{c.points}/{c.max}</span></div>
+                    <div className="bar mt-1"><i className={compMeta(c.key).cls} style={{ width: `${(c.points / c.max) * 100}%` }} /></div>
+                    {c.override && <p className="muted text-xs">Overridden by {c.override.reviewer} (AI gave {c.ai_points})</p>}
                   </div>
-                  {code && (
-                    <pre className="codeview" aria-label={`Code version ${code.n}`}>
-                      {code.code.split("\n").map((l, i) => (
-                        <span key={i} className={data.bug && code.n === data.bug.version && i + 1 === data.bug.line ? "hl" : undefined}>{l}{"\n"}</span>
-                      ))}
-                    </pre>
-                  )}
-                </div>
+                ))}
               </div>
-            </section>
+            </div>
+          </section>
+
+          <div className="grid grid-cols-2 gap-4 md:col-span-7 md:gap-5">
+            <Reveal className="col-span-2 sm:col-span-1">
+              <div className="tile tile-teal h-full p-5">
+                <h2>Token use</h2>
+                <div className="num mt-3 text-[2.6rem]"><CountUp value={s.efficiency.tokens_used} /></div>
+                <p className="text-sm font-semibold">tokens over {s.efficiency.requests} requests, {Math.round(s.efficiency.saved_pct * 100)}% less than without context reduction. {s.efficiency.points_per_1k ?? "n/a"} points per 1k tokens, ${data.meter.cost_usd.toFixed(4)}.</p>
+              </div>
+            </Reveal>
+            <Reveal className="col-span-2 sm:col-span-1" delay={0.05}>
+              <div className="tile tile-bubble h-full p-5">
+                <h2>Injected bug</h2>
+                {data.bug ? (
+                  <>
+                    <p className="mt-2 text-sm font-semibold">{data.bug.description}</p>
+                    <pre className="codeview mt-2 border-ink">{`line ${data.bug.line}\n- ${data.bug.line_original.trim()}\n+ ${data.bug.line_mutated.trim()}`}</pre>
+                    <p className="mt-2 text-xs font-semibold">Seed {data.bug.seed} reproduces it. Broke {data.bug.broken_tests.join(", ") || "no tests"}.</p>
+                  </>
+                ) : <p className="mt-2 text-sm font-semibold">None: the public tests never all passed, so no regression was introduced.</p>}
+              </div>
+            </Reveal>
+            <Reveal className="col-span-2" delay={0.1}>
+              <div className="card h-full p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2"><h2>Integrity</h2><span className="tagline">{data.integrity.length} notes</span></div>
+                {data.integrity.length === 0 ? <p className="muted mt-2 text-sm font-semibold">Nothing unusual was recorded.</p> : (
+                  <ul className="mt-2">
+                    {data.integrity.map((f, i) => (
+                      <li key={i} className="rowline flex items-center gap-2 py-1.5 text-sm">
+                        <span className={`sticker flat ${f.severity === "high" ? "bubble" : f.severity === "warn" ? "sun" : "white"}`}>{f.severity === "high" ? "Needs review" : f.severity === "warn" ? "Worth a look" : "Note"}</span>
+                        <span className="min-w-0 font-semibold">{f.detail}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {techniques.length > 0 && <div className="mt-3 flex flex-wrap gap-1.5">{techniques.map((t) => <span className="tagline" key={t}>{t}</span>)}</div>}
+              </div>
+            </Reveal>
           </div>
 
-          <aside className="aside" aria-label="Summary">
-            <section className="card ink">
-              <div className="head">Total score</div>
-              <div className="meter-hero">
-                <div className="hero-num"><CountUp value={s.total} decimals={1} /></div>
-                <div className="meter-cap">out of 100</div>
-              </div>
-              <div className="body mt">
-                {s.components.map((c) => (
-                  <div className="score" key={c.key} style={{ background: "rgba(255,255,255,.08)" }}>
-                    <span className="name">{c.label}</span><span className="val">{c.points}/{c.max}</span>
-                    <span className="meter" style={{ background: "rgba(255,255,255,.14)" }}><i className={compMeta(c.key).cls} style={{ width: `${(c.points / c.max) * 100}%` }} /></span>
-                    {c.override && <span className="kind" style={{ color: "rgba(255,255,255,.7)" }}>Overridden by {c.override.reviewer} (AI gave {c.ai_points})</span>}
-                  </div>
+          {/* marked prompts */}
+          <section className="card p-5 md:col-span-7" aria-labelledby="paper-h">
+            <h2 id="paper-h">Marked prompts</h2>
+            <p className="muted text-sm font-semibold">Every prompt, marked against the Prompt Quality rubric.</p>
+            {s.prompt_marks.length === 0 ? <div className="empty mt-3">No prompts were written.</div> : (
+              <ol className="mt-3 flex flex-col gap-4">
+                {s.prompt_marks.map((m) => (
+                  <li key={m.n} className="grid grid-cols-[2.4rem_minmax(0,1fr)] gap-3">
+                    <span className="grid size-10 place-items-center rounded-full border-2 border-ink bg-tangerine font-display text-lg font-extrabold">{m.n}</span>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2 text-sm font-bold">
+                        {m.kind === "first" ? "First build prompt" : m.kind === "debug" ? "Debugging" : "Refinement"}
+                        <span className="tagline">quality {Math.round(m.quality * 100)}%</span>
+                        {m.lost >= 0.5 && <span className="sticker bubble">−{m.lost} points</span>}
+                        {m.notes.length === 0 && m.lost < 0.5 && <span className="sticker">Clear and lean</span>}
+                      </div>
+                      <div className="prompt-text mt-2">{m.text}</div>
+                      {m.notes.length > 0 && (
+                        <ul className="mt-2 flex flex-wrap gap-1.5">{m.notes.map((n) => <li key={n} className="rounded-full bg-bubble/40 px-2.5 py-0.5 text-xs font-bold">{n}</li>)}</ul>
+                      )}
+                      {m.judge_evidence && <p className="mt-1 text-xs font-semibold text-muted">Judge: {m.judge_evidence}</p>}
+                      <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 sm:grid-cols-5" aria-label="Dimension scores">
+                        {Object.entries(m.dims).map(([k, v]) => (
+                          <div key={k} className="text-[11px] font-bold text-muted">{DIM_LABEL[k] ?? k} {Math.round(v * 100)}%<div className="bar mt-0.5 h-1.5"><i className="c-pq" style={{ width: `${v * 100}%` }} /></div></div>
+                        ))}
+                      </div>
+                    </div>
+                  </li>
                 ))}
-              </div>
-            </section>
-            <section className="card">
-              <div className="head">Token analytics</div>
-              <div className="body">
-                <div className="mini-stats">
-                  <div><b>{fmt(s.efficiency.tokens_used)}</b><span>tokens used</span></div>
-                  <div><b>{Math.round(s.efficiency.saved_pct * 100)}%</b><span>saved</span></div>
-                  <div><b>{s.efficiency.points_per_1k ?? "n/a"}</b><span>points per 1k</span></div>
-                </div>
-                <p className="note">{s.efficiency.requests} AI requests, {fmt(data.meter.naive_total)} tokens without context reduction, ${data.meter.cost_usd.toFixed(4)} estimated cost.</p>
-                {data.ledger.filter((l) => l.purpose === "chat").length > 0 && (
-                  <div className="tags">
-                    {[...new Set(data.ledger.flatMap((l) => l.layers.techniques ?? []))].map((t) => <span className="tag" key={t}>{t}</span>)}
-                  </div>
+              </ol>
+            )}
+          </section>
+
+          {/* breakdown */}
+          <section className="card p-5 md:col-span-5" aria-labelledby="bd-h">
+            <h2 id="bd-h">Score breakdown</h2>
+            <p className="muted text-sm font-semibold">Where each point came from. Overrides keep the AI score in the audit log.</p>
+            {s.components.map((c) => <ComponentBlock key={c.key} c={c} sid={data.session.id} onSaved={() => { load(); showToast(`${c.label} updated.`); }} />)}
+          </section>
+
+          {/* replay */}
+          <section className="card p-5 md:col-span-12" aria-labelledby="tl-h">
+            <h2 id="tl-h">Session replay</h2>
+            <p className="muted text-sm font-semibold">Everything the candidate did, in order.</p>
+            <div className="mt-3 grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-2">
+              <ol className="timeline">
+                {data.events.map((e) => (
+                  <li key={e.id} className={`k-${e.type}`}>
+                    <span className="font-bold tabular-nums">{((e.ts - t0) / 60).toFixed(1)}m</span>
+                    <span className="dot" aria-hidden />
+                    <span className="min-w-0">{describe(e)}{typeof e.payload.code_version === "number" && (
+                      <button className="chip ml-2 min-h-0 px-2 py-0 text-xs" onClick={() => setCodeN(e.payload.code_version as number)}>v{String(e.payload.code_version)}</button>)}</span>
+                  </li>
+                ))}
+              </ol>
+              <div className="min-w-0">
+                <label className="lbl" htmlFor="ver">Code version</label>
+                <select id="ver" className="field sm mb-2" value={codeN ?? ""} onChange={(e) => setCodeN(Number(e.target.value))}>
+                  {data.versions.map((v) => <option key={v.n} value={v.n}>v{v.n}: {v.source}</option>)}
+                </select>
+                {code && (
+                  <pre className="codeview" aria-label={`Code version ${code.n}`}>
+                    {code.code.split("\n").map((l, i) => (
+                      <span key={i} className={data.bug && code.n === data.bug.version && i + 1 === data.bug.line ? "hl" : undefined}>{l}{"\n"}</span>
+                    ))}
+                  </pre>
                 )}
               </div>
-            </section>
-            {data.bug && (
-              <section className="card">
-                <div className="head">Injected bug</div>
-                <div className="body">
-                  <p>{data.bug.description}</p>
-                  <pre className="codeview">{`line ${data.bug.line}\n- ${data.bug.line_original.trim()}\n+ ${data.bug.line_mutated.trim()}`}</pre>
-                  <p className="note">Seed {data.bug.seed} reproduces it exactly. Broke {data.bug.broken_tests.join(", ") || "no tests"}.</p>
-                </div>
-              </section>
-            )}
-            <section className="card">
-              <div className="head">Integrity log</div>
-              <div className="body">
-                {data.integrity.length === 0 ? <p className="note">Nothing unusual was recorded.</p> : data.integrity.map((f, i) => (
-                  <div className="check" key={i}>{icons.flag}<div><b>{f.severity === "high" ? "Needs review" : f.severity === "warn" ? "Worth a look" : "Note"}</b><div className="note">{f.detail}</div></div></div>
-                ))}
-              </div>
-            </section>
-          </aside>
+            </div>
+          </section>
         </div>
       )}
       <Toast msg={toast} />
@@ -199,40 +205,40 @@ function ComponentBlock({ c, sid, onSaved }: { c: Component; sid: string; onSave
   const [reason, setReason] = useState("");
   const [reviewer, setReviewer] = useState("");
   const [err, setErr] = useState<string | null>(null);
+  const meta = COMPONENTS.find((x) => x.key === c.key);
   async function save(e: React.FormEvent) {
-    e.preventDefault();
-    setErr(null);
+    e.preventDefault(); setErr(null);
     try {
       await api.post(`/api/review/${sid}/override`, { component: c.key, points: Number(points), reason, reviewer: reviewer || "reviewer" });
       setOpen(false); setReason(""); onSaved();
     } catch (x) { setErr((x as Error).message); }
   }
   return (
-    <div className="comp">
-      <div className="comp-head">
-        <h3><i className={compMeta(c.key).cls} aria-hidden />{c.label}</h3>
-        <b>{c.points}<span className="note"> / {c.max}</span></b>
+    <div className="rowline py-3">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="flex items-center gap-2"><i className={`inline-block size-3 rounded-full border-2 border-ink ${meta?.cls}`} aria-hidden />{c.label}</h3>
+        <span className="num text-2xl">{c.points}<span className="ml-0.5 text-sm text-muted">/{c.max}</span></span>
       </div>
-      <p className="note">{c.reason}</p>
-      {c.override && <p className="note">Overridden by {c.override.reviewer}: {c.override.reason} (AI score {c.ai_points})</p>}
+      <p className="mt-0.5 text-xs font-semibold text-muted">{c.reason}</p>
+      {c.override && <p className="mt-0.5 text-xs font-semibold">Overridden by {c.override.reviewer}: {c.override.reason} (AI score {c.ai_points})</p>}
       {c.details.length > 0 && (
-        <ul>
+        <ul className="mt-2 flex flex-col gap-1 text-[.84rem]">
           {c.details.map((d) => (
-            <li key={d.label}>
-              <span>{d.label}</span><span className="pts">{d.points}/{Math.round(d.max * 10) / 10}</span>
-              <span className="why">{d.note}{d.evidence.length ? `. See ${d.evidence.join(", ")}` : ""}</span>
+            <li key={d.label} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2">
+              <span className="font-semibold">{d.label}</span><span className="font-bold tabular-nums">{d.points}/{Math.round(d.max * 10) / 10}</span>
+              <span className="col-span-2 text-xs text-muted">{d.note}{d.evidence.length ? `. See ${d.evidence.join(", ")}` : ""}</span>
             </li>
           ))}
         </ul>
       )}
-      <button className="btn small mt" onClick={() => setOpen(!open)} aria-expanded={open}>{open ? "Cancel" : "Override"}</button>
+      <button className="btn ghost sm mt-1 px-0" onClick={() => setOpen(!open)} aria-expanded={open}>{open ? "Cancel override" : "Override"}</button>
       {open && (
-        <form className="form-grid mt" onSubmit={save}>
-          <label className="field"><span>Points (0 to {c.max})</span><input className="input" type="number" min={0} max={c.max} step={0.5} value={points} onChange={(e) => setPoints(e.target.value)} /></label>
-          <label className="field"><span>Your name</span><input className="input" value={reviewer} onChange={(e) => setReviewer(e.target.value)} /></label>
-          <label className="field" style={{ gridColumn: "1 / -1" }}><span>Reason (kept in the audit log)</span><input className="input" value={reason} onChange={(e) => setReason(e.target.value)} required minLength={10} /></label>
-          {err && <div className="error-box" role="alert" style={{ gridColumn: "1 / -1" }}>{err}</div>}
-          <div><button className="btn solid" type="submit">Save override</button></div>
+        <form className="mt-2 grid grid-cols-2 gap-2" onSubmit={save}>
+          <label className="block"><span className="lbl">Points (0 to {c.max})</span><input className="field sm" type="number" min={0} max={c.max} step={0.5} value={points} onChange={(e) => setPoints(e.target.value)} /></label>
+          <label className="block"><span className="lbl">Your name</span><input className="field sm" value={reviewer} onChange={(e) => setReviewer(e.target.value)} /></label>
+          <label className="col-span-2 block"><span className="lbl">Reason (kept in the audit log)</span><input className="field sm" value={reason} onChange={(e) => setReason(e.target.value)} required minLength={10} /></label>
+          {err && <div role="alert" className="col-span-2 rounded-2xl bg-bubble px-3 py-2 text-sm font-semibold">{err}</div>}
+          <div className="col-span-2"><button className="btn sm" type="submit">Save override</button></div>
         </form>
       )}
     </div>
