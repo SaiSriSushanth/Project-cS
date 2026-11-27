@@ -1,0 +1,40 @@
+AI-Assisted Coding Challenge Assessment Platform
+Problem Statement
+Developers increasingly rely on AI to generate, refine, and debug code, yet conventional tests rarely measure how well they guide AI, validate its output, or use limited AI resources efficiently. Excessive prompting, repeated context, and unnecessary model calls can increase assessment costs without improving results. Organizations need an assessment platform that measures coding outcomes and promotes effective, token-conscious AI-assisted development.
+
+Challenge
+Build an AI-Assisted Coding Challenges Assessment Platform where candidates prompt an integrated AI assistant to generate code, run predefined tests, refine prompts until tests pass, and debug an intentionally injected bug. Evaluate their performance through explainable scoring. The platform must also optimize token consumption through efficient context handling and display live visual guidance that helps candidates understand their token budget and avoid wasteful prompting.
+
+Expected Capabilities
+•
+Administrator setup for challenges statements, supported languages, test cases, time limits, scoring rubrics, and token budgets
+•
+Candidate workspace with AI chat, generated code, execution feedback, and prompt/code revision history
+•
+AI-assisted coding workflow: prompt generation, test execution, iterative prompt improvement, controlled bug injection, and debugging
+•
+Automated public/hidden test evaluation and explainable scoring for Prompt Quality, Prompt Improvement, Test Cases, and Debug Test Cases
+•
+Token optimization engine tracking per-request and per-candidate usage, reducing repeated context with concise history, summaries, and reusable system instructions
+•
+Candidate-facing visual token meter with remaining budget, usage trend, high-consumption warnings, and actionable prompt-efficiency hints
+•
+Timed sessions, autosave, isolated code execution, integrity logs, evaluator review, and exportable scorecards with token analytics
+Minimum Scope -must work in the demo
+1.
+Configure and launch one AI-assisted coding challenge; demonstrate prompt-driven code generation, execution, and iterative prompt improvement.
+2.
+Run predefined tests, inject one reproducible bug after initial success, and demonstrate debugging and resubmission.
+3.
+Calculate an explainable score out of 100: Prompt Quality (40), Prompt Improvement (10), Test Cases (30), and Debug Test Cases (20).
+4.
+Demonstrate token tracking and at least one context-reduction technique; show a live candidate token-budget meter, usage warning, and prompt-efficiency guidance. Present scorecards for five synthetic candidates, including token usage, and Excel export.
+Bonus -optional
+•
+Configurable token budgets and cost analytics comparing solution correctness with AI usage efficiency
+•
+Adaptive context-window management, prompt compression suggestions, and multiple AI providers
+•
+Calibrated rubric checks, concurrency testing, queue-based execution, and automatic recovery
+Suggested Data
+Three to five coding tasks, test cases, reference solutions, known bugs, scoring rubrics, and five or more synthetic candidate sessions with prompt histories and token-usage logs. Use the supplied HirePro assessment workflow and scoring model as references.
