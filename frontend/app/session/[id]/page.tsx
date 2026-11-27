@@ -55,6 +55,7 @@ export default function Workspace() {
   const [toast, showToast] = useToast();
   const chatRef = useRef<HTMLDivElement>(null);
   const runBtn = useRef<HTMLButtonElement>(null);
+  const testsRef = useRef<HTMLElement>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const estTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const now = useClock(state);
@@ -88,7 +89,7 @@ export default function Workspace() {
     return () => clearTimeout(t);
   }, [active, endsAt, serverNow, load]);
 
-  // integrity signals (logged for the evaluator, never blocking)
+  // integrity signals (logged for admins reviewing the session, never blocking)
   useEffect(() => {
     if (!active) return;
     let hiddenAt: number | null = null;
@@ -158,9 +159,16 @@ export default function Workspace() {
     setRunning(true);
     try {
       await flushSave();
+      const wasDebugging = state?.session.phase === "debug";
       const r = await api.post<{ run: Run; bug: SessionState["bug"]; state: SessionState }>(`/api/sessions/${id}/run`);
       setState(r.state); setCode(r.state.code);
       if (r.bug) { setWiggle((n) => n + 1); showToast("All public tests passed. Now a regression has been slipped in: find it and fix it."); }
+      else if (wasDebugging && r.run.public_total > 0 && r.run.public_passed === r.run.public_total) {
+        // the regression is fixed: bring the green test list into view so there's no doubt
+        showToast("Regression fixed. All public tests pass.");
+        const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        requestAnimationFrame(() => testsRef.current?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "end" }));
+      }
     } catch (e) { showToast((e as Error).message); }
     finally { setRunning(false); }
   }
@@ -188,6 +196,7 @@ export default function Workspace() {
   const phaseIdx = phaseSteps.findIndex((p) => p.k === state.session.phase);
   const viewing = viewVersion !== null ? state.versions.find((v) => v.n === viewVersion) : null;
   const allPass = lastRun && runIsCurrent && lastRun.public_total > 0 && lastRun.public_passed === lastRun.public_total;
+  const regressionFixed = Boolean(state.bug && state.session.phase === "debug" && allPass);
 
   return (
     <div className="pr-8">
@@ -215,7 +224,13 @@ export default function Workspace() {
 
       {!active && state.score && <ResultBanner state={state} />}
 
-      {state.bug && active && (
+      {state.bug && active && regressionFixed && (
+        <div role="status" className="tile tile-teal-soft mb-4 flex flex-wrap items-center gap-3 px-5 pb-3 pt-4">
+          <span className="badge teal">Fixed</span>
+          <p className="min-w-0 flex-1 font-semibold">Regression fixed. All public tests pass. Submit when you&apos;re ready; hidden tests run then.</p>
+        </div>
+      )}
+      {state.bug && active && !regressionFixed && (
         <div role="alert" className="tile tile-rose-soft mb-4 flex flex-wrap items-center gap-3 px-5 pb-3 pt-4">
           <span className="badge rose">Regression</span>
           <p className="min-w-0 flex-1 font-semibold">{state.bug.description} {state.bug.broken_public} public test{state.bug.broken_public === 1 ? "" : "s"} now fail{state.bug.broken_public === 1 ? "s" : ""}. Earlier versions are locked while you debug.</p>
@@ -339,7 +354,7 @@ export default function Workspace() {
           )}
         </section>
 
-        <section className={`tile ${allPass ? "tile-teal-soft" : lastRun ? "tile-amber-soft" : "tile-neutral"} flex flex-col px-4 pb-4 pt-5`} aria-labelledby="tests-h">
+        <section className={`tile ${allPass ? "tile-teal-soft" : lastRun ? "tile-amber-soft" : "tile-neutral"} flex flex-col px-4 pb-4 pt-5 scroll-mb-6`} aria-labelledby="tests-h" ref={testsRef}>
           <div className="flex flex-wrap items-end justify-between gap-2">
             <div>
               <h2 id="tests-h" className="text-base">Public tests</h2>

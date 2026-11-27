@@ -1,4 +1,4 @@
-import { accessToken } from "./supabase";
+import { accessToken, supabase } from "./supabase";
 
 export const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
@@ -21,6 +21,8 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   if (!res.ok) {
     let msg = `Request failed (${res.status})`;
     try { const j = await res.json(); if (j.detail) msg = typeof j.detail === "string" ? j.detail : JSON.stringify(j.detail); } catch {}
+    // the account was deleted (or the session revoked): drop the stale session so the app returns to sign-in
+    if (res.status === 401 && supabase) await supabase.auth.signOut({ scope: "local" }).catch(() => {});
     throw new ApiError(msg, res.status);
   }
   return res.json() as Promise<T>;
@@ -69,13 +71,14 @@ export type PostSummary = {
 export type Karma = {
   balance: number; threshold: number; can_post_problems: boolean; exempt: boolean; like_value: number;
   gift_min: number; gift_max: number; from_likes: number; from_gifts: number; gifted_away: number;
-  history: { amount: number; kind: "like" | "unlike" | "gift_received" | "gift_sent"; from_name: string | null; post_id: string | null; challenge: string | null; created_at: number }[];
+  solve_value: number; from_solves: number;
+  history: { amount: number; kind: "like" | "unlike" | "gift_received" | "gift_sent" | "solve"; from_name: string | null; post_id: string | null; challenge: string | null; created_at: number }[];
 };
 export type Problem = {
   id: string; title: string; summary: string; language: string; time_limit_min: number; token_budget: number;
-  public_tests: number; hidden_tests: number; creator: { name: string; tag: "admin" | "evaluator" | "user"; is_you: boolean };
+  public_tests: number; hidden_tests: number; creator: { name: string; tag: "admin" | "user"; is_you: boolean };
   created_at: number; attempts: number; people: number; avg_score: number | null; shared_posts: number;
-  private: boolean; access_code: string | null;
+  private: boolean; access_code: string | null; can_delete: boolean;
 };
 export type ProblemList = { problems: Problem[]; karma: number; threshold: number; can_post: boolean; exempt: boolean };
 export type PostDetail = PostSummary & {
@@ -95,7 +98,7 @@ export function timeAgo(ts: number): string {
   return new Date(ts * 1000).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" });
 }
 
-export type Me = { id: string; email: string; name: string; role: "candidate" | "evaluator" | "admin"; is_staff: boolean;
+export type Me = { id: string; email: string; name: string; role: "candidate" | "admin"; is_staff: boolean;
   auth_enabled: boolean; sessions: { id: string; candidate_name: string; challenge_id: string; challenge_title: string; status: string; started_at: number }[] };
 
 // ---------- types (mirroring the FastAPI responses) ----------

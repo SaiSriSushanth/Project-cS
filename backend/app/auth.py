@@ -8,7 +8,8 @@ We verify it here:
     Supabase (GET /auth/v1/user with the publishable key).
 Issuer and audience ("authenticated") are always checked.
 
-Roles come from `app_metadata.role` ("admin" | "evaluator"; anything else is a candidate).
+Roles come from `app_metadata.role`: "admin", or anything else is a candidate. The old "evaluator"
+role was merged into admin; tokens still carrying it are read as admin.
 app_metadata can only be changed with service-role access, so users cannot promote themselves.
 
 When SUPABASE_URL is not configured, auth is off and every request acts as a local admin, so the
@@ -18,6 +19,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass
+from typing import Callable
 
 import httpx
 import jwt
@@ -25,19 +27,20 @@ from fastapi import Depends, Header, HTTPException
 
 from .config import settings
 
-STAFF_ROLES = {"admin", "evaluator"}
+ROLES = {"admin", "candidate"}
+LEGACY_ROLES = {"evaluator": "admin"}  # merged into admin
 
 
 @dataclass(frozen=True)
 class User:
     id: str
     email: str
-    role: str  # admin | evaluator | candidate
+    role: str  # admin | candidate
     name: str
 
     @property
     def is_staff(self) -> bool:
-        return self.role in STAFF_ROLES
+        return self.role == "admin"
 
 
 LOCAL_ADMIN = User(id="local", email="local@codesavant.dev", role="admin", name="Local admin")
@@ -110,9 +113,29 @@ def verify_token(token: str) -> dict:
 def user_from_claims(c: dict) -> User:
     meta = c.get("user_metadata") or {}
     role = (c.get("app_metadata") or {}).get("role", "candidate")
+    role = LEGACY_ROLES.get(role, role)
     email = c.get("email") or ""
     name = meta.get("full_name") or meta.get("name") or email.split("@")[0]
-    return User(id=c["sub"], email=email, role=role if role in STAFF_ROLES else "candidate", name=name)
+    return User(id=c["sub"], email=email, role=role if role in ROLES else "candidate", name=name)
+
+
+# Set by the app to a function that says whether a Supabase account still exists. A valid token can
+# outlive its account (tokens last up to an hour), so without this a deleted user stays signed in.
+account_lookup: Callable[[str], bool] | None = None
+ACCOUNT_CACHE_S = 60
+_account_seen: dict[str, float] = {}
+
+
+def _check_account(user_id: str) -> None:
+    if account_lookup is None:
+        return
+    now = time.time()
+    if _account_seen.get(user_id, 0) > now:
+        return
+    if not account_lookup(user_id):
+        _account_seen.pop(user_id, None)
+        raise HTTPException(401, "This account no longer exists")
+    _account_seen[user_id] = now + ACCOUNT_CACHE_S
 
 
 def current_user(authorization: str | None = Header(default=None)) -> User:
@@ -120,16 +143,15 @@ def current_user(authorization: str | None = Header(default=None)) -> User:
         return LOCAL_ADMIN
     if not authorization or not authorization.lower().startswith("bearer "):
         raise HTTPException(401, "Sign in to continue")
-    return user_from_claims(verify_token(authorization.split(" ", 1)[1].strip()))
-
-
-def require_staff(user: User = Depends(current_user)) -> User:
-    if not user.is_staff:
-        raise HTTPException(403, "Evaluator or admin access required")
+    user = user_from_claims(verify_token(authorization.split(" ", 1)[1].strip()))
+    _check_account(user.id)
     return user
 
 
 def require_admin(user: User = Depends(current_user)) -> User:
-    if user.role != "admin":
+    if not user.is_staff:
         raise HTTPException(403, "Admin access required")
     return user
+
+
+require_staff = require_admin  # one staff role now; kept so existing route dependencies read the same

@@ -1,8 +1,8 @@
-"""Karma: earned when others like your community posts or gift you karma on them.
+"""Karma: earned by solving problems, by others liking your community posts, and by gifts on them.
 
 Ledger, not counter: every change is a row in karma_events, so balances are auditable and a like that
 is withdrawn reverses exactly what it gave. Gifts are transfers (the giver spends their own karma), so
-two accounts cannot mint karma for each other; evaluators and admins may gift without spending.
+two accounts cannot mint karma for each other; admins may gift without spending.
 """
 from __future__ import annotations
 
@@ -14,7 +14,8 @@ if TYPE_CHECKING:
     from .auth import User
     from .service import Service
 
-LIKE_KARMA = 10
+LIKE_KARMA = 1
+SOLVE_KARMA = 10
 GIFT_MIN, GIFT_MAX = 5, 100
 PROBLEM_THRESHOLD = 500
 
@@ -27,16 +28,40 @@ def can_post_problems(svc: "Service", user: "User") -> bool:
     return user.is_staff or balance(svc, user.id) >= PROBLEM_THRESHOLD
 
 
-def _add(svc: "Service", conn, user_id: str, amount: int, kind: str, from_user: "User | None", post_id: str | None) -> None:
-    conn.execute("INSERT INTO karma_events(user_id, amount, kind, from_user_id, from_name, post_id, created_at) VALUES (?,?,?,?,?,?,?)",
-                 (user_id, amount, kind, from_user.id if from_user else None, from_user.name if from_user else None, post_id, svc.clock()))
+def _add(svc: "Service", conn, user_id: str, amount: int, kind: str, from_user: "User | None", post_id: str | None,
+         challenge_id: str | None = None) -> None:
+    conn.execute("INSERT INTO karma_events(user_id, amount, kind, from_user_id, from_name, post_id, created_at, challenge_id) "
+                 "VALUES (?,?,?,?,?,?,?,?)",
+                 (user_id, amount, kind, from_user.id if from_user else None, from_user.name if from_user else None,
+                  post_id, svc.clock(), challenge_id))
 
 
 def on_like(svc: "Service", liker: "User", author_id: str, post_id: str, liked: bool) -> None:
     if liker.id == author_id:
         return  # liking your own post earns nothing
     with svc.db.tx() as c:
-        _add(svc, c, author_id, LIKE_KARMA if liked else -LIKE_KARMA, "like" if liked else "unlike", liker, post_id)
+        if liked:
+            _add(svc, c, author_id, LIKE_KARMA, "like", liker, post_id)
+            return
+        # undo exactly what this person's like gave, even if the like value has changed since
+        net = int(c.execute("SELECT COALESCE(SUM(amount), 0) AS n FROM karma_events WHERE user_id=? AND post_id=? "
+                            "AND from_user_id=? AND kind IN ('like','unlike')", (author_id, post_id, liker.id)).fetchone()["n"])
+        if net > 0:
+            _add(svc, c, author_id, -net, "unlike", liker, post_id)
+
+
+def on_solve(svc: "Service", user_id: str | None, challenge: dict) -> int:
+    """+SOLVE_KARMA the first time someone passes every test (public and hidden) of a problem.
+    Not for solving your own problem; repeat solves of the same problem earn nothing. Returns karma awarded."""
+    creator = (challenge.get("creator") or {}).get("id")
+    if not user_id or user_id == creator:
+        return 0
+    with svc.db.tx() as c:
+        if c.execute("SELECT 1 AS x FROM karma_events WHERE user_id=? AND challenge_id=? AND kind='solve'",
+                     (user_id, challenge["id"])).fetchone():
+            return 0
+        _add(svc, c, user_id, SOLVE_KARMA, "solve", None, None, challenge["id"])
+    return SOLVE_KARMA
 
 
 def gift(svc: "Service", giver: "User", post_id: str, amount: int) -> dict:
@@ -64,17 +89,19 @@ def post_gifts(svc: "Service", post_id: str) -> int:
 
 def summary(svc: "Service", user: "User", limit: int = 25) -> dict:
     rows = svc.db.q(
-        "SELECT k.*, p.challenge_id FROM karma_events k LEFT JOIN posts p ON p.id = k.post_id "
-        "WHERE k.user_id=? ORDER BY k.id DESC LIMIT ?", (user.id, limit))
+        "SELECT k.*, COALESCE(k.challenge_id, p.challenge_id) AS ch_id FROM karma_events k "
+        "LEFT JOIN posts p ON p.id = k.post_id WHERE k.user_id=? ORDER BY k.id DESC LIMIT ?", (user.id, limit))
     titles = {c["id"]: c["title"] for c in svc.challenges()}
     earned = svc.db.one("SELECT COALESCE(SUM(CASE WHEN kind IN ('like','unlike') THEN amount END),0) AS likes, "
+                        "COALESCE(SUM(CASE WHEN kind='solve' THEN amount END),0) AS solves, "
                         "COALESCE(SUM(CASE WHEN kind='gift_received' THEN amount END),0) AS gifts, "
                         "COALESCE(-SUM(CASE WHEN kind='gift_sent' THEN amount END),0) AS sent FROM karma_events WHERE user_id=?", (user.id,))
     bal = balance(svc, user.id)
     return {
         "balance": bal, "threshold": PROBLEM_THRESHOLD, "can_post_problems": user.is_staff or bal >= PROBLEM_THRESHOLD,
-        "exempt": user.is_staff, "like_value": LIKE_KARMA, "gift_min": GIFT_MIN, "gift_max": GIFT_MAX,
-        "from_likes": int(earned["likes"]), "from_gifts": int(earned["gifts"]), "gifted_away": int(earned["sent"]),
+        "exempt": user.is_staff, "like_value": LIKE_KARMA, "solve_value": SOLVE_KARMA, "gift_min": GIFT_MIN, "gift_max": GIFT_MAX,
+        "from_likes": int(earned["likes"]), "from_solves": int(earned["solves"]), "from_gifts": int(earned["gifts"]),
+        "gifted_away": int(earned["sent"]),
         "history": [{"amount": r["amount"], "kind": r["kind"], "from_name": r["from_name"], "post_id": r["post_id"],
-                     "challenge": titles.get(r["challenge_id"]) if r["challenge_id"] else None, "created_at": r["created_at"]} for r in rows],
+                     "challenge": titles.get(r["ch_id"]) if r["ch_id"] else None, "created_at": r["created_at"]} for r in rows],
     }

@@ -56,7 +56,7 @@ export default function StartPage() {
             {/* option 1: browse */}
             <div className="border border-white/20 bg-white p-5 text-ink shadow-[0_24px_48px_-24px_rgb(14_26_43/.6)]">
               <h2>Solve problems</h2>
-              <p className="mt-1 text-sm text-muted">Pick any problem from the bank: challenges from the CodeSavant team, evaluators and the community.</p>
+              <p className="mt-1 text-sm text-muted">Pick any problem from the bank: challenges from the CodeSavant team, admins and the community.</p>
               <Link className="btn primary mt-4" href="/problems">{icons.problems}Browse problems</Link>
             </div>
 

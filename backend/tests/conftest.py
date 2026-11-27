@@ -1,32 +1,37 @@
-"""Test database selection.
+"""Tests run against Supabase Postgres, each in its own throwaway schema.
 
-By default every test uses a throwaway SQLite file (fast, offline). Set TEST_DATABASE_URL to a Postgres
-URL (Supabase *session* pooler, port 5432, because per-test schemas rely on a session-level search_path)
-to run the same suite against Postgres: each test gets its own fresh schema, dropped when the test ends,
-so the real tables are never touched and pooler connections are released straight away.
+URL: TEST_DATABASE_URL if set, otherwise backend/.env's DATABASE_URL switched to the *session* pooler
+(port 5432). Per-test schemas rely on a per-connection search_path, which the transaction pooler (6543)
+does not keep. Every schema is dropped when its test ends, so real tables are never touched.
 """
 import os
 import uuid
 
 import pytest
+from dotenv import dotenv_values
 
 import app.db as appdb
 
-PG_URL = os.environ.get("TEST_DATABASE_URL", "").strip()
+_env = dotenv_values(os.path.join(os.path.dirname(__file__), "..", ".env"))
+PG_URL = (os.environ.get("TEST_DATABASE_URL") or "").strip() or \
+    (_env.get("DATABASE_URL") or "").strip().replace(".pooler.supabase.com:6543/", ".pooler.supabase.com:5432/")
+if not PG_URL:
+    raise pytest.UsageError("Set TEST_DATABASE_URL (Supabase session pooler, port 5432) or DATABASE_URL in backend/.env")
+
+# app.main must never open the production tables during tests
+os.environ["DATABASE_URL"] = ""
+_RealDatabase = appdb.Database
 _created: list = []
 
-# Never let a test run reach the production database: backend/.env's DATABASE_URL would otherwise be
-# picked up when app.main is imported. An existing (empty) variable stops python-dotenv overriding it.
-os.environ["DATABASE_URL"] = ""
 
-if PG_URL:
-    def _pg_database(_target=None, **_kw):
-        db = appdb.PostgresDatabase(PG_URL, schema=f"cs_test_{uuid.uuid4().hex[:10]}", max_size=2)
-        _created.append(db)
-        return db
+def make_db():
+    db = _RealDatabase(PG_URL, schema=f"cs_test_{uuid.uuid4().hex[:10]}", max_size=2)
+    _created.append(db)
+    return db
 
-    # tests (and app.main) import `Database` after conftest runs, so they get the Postgres factory
-    appdb.Database = _pg_database  # type: ignore[assignment]
+
+# app.main does `Database(settings.database_url)` at import: give it a throwaway schema too
+appdb.Database = lambda *_a, **_k: make_db()  # type: ignore[assignment]
 
 
 def _drop(db) -> None:
@@ -37,8 +42,16 @@ def _drop(db) -> None:
         db.close()
 
 
+@pytest.fixture
+def db():
+    """A fresh, empty database for one test."""
+    return make_db()
+
+
 @pytest.fixture(autouse=True)
-def _cleanup_pg_schemas():
+def _isolation(monkeypatch):
+    from app import auth
+    monkeypatch.setattr(auth, "account_lookup", None)  # test users are fake JWT subjects, not real accounts
     start = len(_created)
     yield
     while len(_created) > start:

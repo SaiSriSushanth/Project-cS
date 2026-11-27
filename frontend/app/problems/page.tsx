@@ -2,22 +2,38 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { PageHead } from "@/components/PageHead";
+import { SearchBox } from "@/components/SearchBox";
 import { StartChallenge } from "@/components/StartChallenge";
 import { icons } from "@/components/icons";
 import { api, fmt, timeAgo, type ProblemList } from "@/lib/api";
 
-const TAG = { admin: { label: "Admin", cls: "ink" }, evaluator: { label: "Evaluator", cls: "" }, user: { label: "User", cls: "teal" } } as const;
+const TAG = { admin: { label: "Admin", cls: "ink" }, user: { label: "User", cls: "teal" } } as const;
 
 export default function Problems() {
   const [data, setData] = useState<ProblemList | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [creator, setCreator] = useState<"" | "admin" | "evaluator" | "user">("");
+  const [creator, setCreator] = useState<"" | "admin" | "user">("");
   const [sort, setSort] = useState<"new" | "popular">("new");
+  const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
 
   useEffect(() => {
-    const q = new URLSearchParams({ sort, ...(creator ? { creator } : {}) });
+    const q = new URLSearchParams({ sort, ...(creator ? { creator } : {}), ...(search ? { q: search } : {}) });
     api.get<ProblemList>(`/api/problems?${q}`).then(setData).catch((e) => setError((e as Error).message));
-  }, [creator, sort]);
+  }, [creator, sort, search]);
+
+  async function remove(id: string, title: string) {
+    if (confirmId !== id) { setConfirmId(id); setTimeout(() => setConfirmId((c) => (c === id ? null : c)), 5000); return; }
+    setConfirmId(null);
+    try {
+      const r = await api.del<{ kept_for_history: boolean; sessions: number }>(`/api/problems/${id}`);
+      setData((d) => d && { ...d, problems: d.problems.filter((p) => p.id !== id) });
+      setNotice(r.kept_for_history
+        ? `Deleted "${title}". The ${r.sessions} attempt${r.sessions === 1 ? "" : "s"} already made keep their results.`
+        : `Deleted "${title}".`);
+    } catch (e) { setError((e as Error).message); }
+  }
 
   const locked = data && !data.can_post;
   return (
@@ -34,11 +50,12 @@ export default function Problems() {
           </div>
         )}
       />
-      <p className="-mt-2 mb-5 max-w-2xl text-muted">Every challenge you can take, from the CodeSavant team, evaluators and the community. Start one to be scored, or read how others solved it.</p>
+      <p className="-mt-2 mb-5 max-w-2xl text-muted">Every challenge you can take, from the CodeSavant team, admins and the community. Start one to be scored, or read how others solved it.</p>
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
+        <SearchBox onSearch={setSearch} label="Search problems by title or creator" placeholder="Search problems or people" />
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter by creator">
-          {(["", "admin", "evaluator", "user"] as const).map((c) => (
+          {(["", "admin", "user"] as const).map((c) => (
             <button key={c || "all"} className="chip" aria-pressed={creator === c} onClick={() => setCreator(c)}>{c ? `${TAG[c].label}s` : "All"}</button>
           ))}
         </div>
@@ -50,9 +67,16 @@ export default function Problems() {
         </label>
       </div>
 
-      {error && <div role="alert" className="tile tile-rose-soft px-5 pb-5 pt-6">{error}</div>}
+      {error && <div role="alert" className="tile tile-rose-soft mb-4 px-5 pb-5 pt-6">{error}</div>}
+      {notice && <div role="status" className="tile tile-teal-soft mb-4 px-5 pb-3 pt-4 font-semibold">{notice}</div>}
       {!data && !error && <div className="skeleton" role="status">Loading problems…</div>}
-      {data && data.problems.length === 0 && <div className="empty">No problems from {creator ? `${TAG[creator as keyof typeof TAG].label.toLowerCase()}s` : "anyone"} yet.</div>}
+      {data && data.problems.length === 0 && (
+        <div className="empty" role="status">
+          {search
+            ? <>No problems{creator ? ` from ${TAG[creator as keyof typeof TAG].label.toLowerCase()}s` : ""} match &ldquo;{search}&rdquo; by title or creator.</>
+            : <>No problems from {creator ? `${TAG[creator as keyof typeof TAG].label.toLowerCase()}s` : "anyone"} yet.</>}
+        </div>
+      )}
 
       {data && data.problems.length > 0 && (
         <ol className="grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -89,6 +113,12 @@ export default function Problems() {
                   <div className="mt-3 flex items-center gap-1.5">
                     <StartChallenge challengeId={p.id} minutes={p.time_limit_min} onError={setError} />
                     {p.shared_posts > 0 && <Link className="btn ghost sm ml-auto" href={`/community?challenge=${p.id}`}>Read shared solutions</Link>}
+                    {p.can_delete && (
+                      <button className={`btn sm ${confirmId === p.id ? "danger" : "ghost"} ${p.shared_posts > 0 ? "" : "ml-auto"}`}
+                              onClick={() => remove(p.id, p.title)} aria-label={confirmId === p.id ? `Confirm deleting ${p.title}` : `Delete ${p.title}`}>
+                        {icons.trash}{confirmId === p.id ? "Click again to delete" : "Delete"}
+                      </button>
+                    )}
                   </div>
                 </article>
               </li>

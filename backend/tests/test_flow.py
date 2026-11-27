@@ -5,15 +5,14 @@ import pytest
 from openpyxl import load_workbook
 
 from app import export, personas
-from app.db import Database
 from app.providers import MockProvider
 from app.service import Service, ServiceError
 
 
 @pytest.fixture
-def svc(tmp_path):
+def svc(db):
     clock = personas.FakeClock(1_800_000_000)
-    s = Service(Database(tmp_path / "t.db"), MockProvider(), clock=clock)
+    s = Service(db, MockProvider(), clock=clock)
     s.ensure_seeded()
     s.clock_obj = clock
     return s

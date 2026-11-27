@@ -4,6 +4,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { PageHead } from "@/components/PageHead";
 import { PostDialog } from "@/components/PostDialog";
+import { SearchBox } from "@/components/SearchBox";
 import { ScoreBar, ScoreKey } from "@/components/ScoreBar";
 import { Toast, useToast } from "@/components/fx";
 import { icons } from "@/components/icons";
@@ -17,16 +18,17 @@ export default function Community() {
   const params = useSearchParams();
   const [challenge, setChallenge] = useState(params.get("challenge") ?? "");  // deep link from the Problems page
   const [challenges, setChallenges] = useState<Challenge[]>([]);
+  const [search, setSearch] = useState("");
   const [dialog, setDialog] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [toast, showToast] = useToast();
 
   const load = useCallback(() => {
-    const q = new URLSearchParams({ sort, ...(challenge ? { challenge } : {}) });
+    const q = new URLSearchParams({ sort, ...(challenge ? { challenge } : {}), ...(search ? { q: search } : {}) });
     return api.get<{ posts: PostSummary[]; total: number }>(`/api/community/posts?${q}`)
       .then((r) => { setPosts(r.posts); setTotal(r.total); setError(null); })
       .catch((e) => setError((e as Error).message));
-  }, [sort, challenge]);
+  }, [sort, challenge, search]);
 
   useEffect(() => { load(); }, [load]);
   useEffect(() => { api.get<Challenge[]>("/api/challenges").then(setChallenges).catch(() => {}); }, []);
@@ -42,12 +44,13 @@ export default function Community() {
     <>
       <PageHead
         title="Community"
-        meta={<span className="badge neutral">{total} shared</span>}
+        meta={<span className="badge neutral">{total} {search ? "found" : "shared"}</span>}
         actions={<button className="btn primary" onClick={() => setDialog(true)}>{icons.share}Post</button>}
       />
       <p className="-mt-2 mb-5 max-w-2xl text-muted">Finished assessments that candidates chose to share, with the full conversation they had with the assistant. Read how others prompted, then like or comment.</p>
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
+        <SearchBox onSearch={setSearch} label="Search posts by person or problem" placeholder="Search people or problems" />
         <div className="flex gap-1.5" role="group" aria-label="Sort posts">
           <button className="chip" aria-pressed={sort === "new"} onClick={() => setSort("new")}>Newest</button>
           <button className="chip" aria-pressed={sort === "top"} onClick={() => setSort("top")}>Most liked</button>
@@ -63,7 +66,10 @@ export default function Community() {
 
       {error && <div role="alert" className="tile tile-rose-soft px-5 pb-5 pt-6">{error}</div>}
       {!posts && !error && <div className="skeleton" role="status">Loading posts…</div>}
-      {posts && posts.length === 0 && (
+      {posts && posts.length === 0 && search && (
+        <div className="empty" role="status">No posts by anyone or about any problem matching &ldquo;{search}&rdquo;.</div>
+      )}
+      {posts && posts.length === 0 && !search && (
         <div className="tile tile-neutral px-6 pb-6 pt-7">
           <h2>Nothing shared yet{challenge ? " for this challenge" : ""}</h2>
           <p className="mt-2 text-muted">Be the first: share a finished assessment so others can learn from how you prompted.</p>

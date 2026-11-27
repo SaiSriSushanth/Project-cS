@@ -6,7 +6,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import auth, main
-from app.db import Database
 from app.providers import MockProvider
 from app.service import Service
 
@@ -30,9 +29,9 @@ def H(t):
 
 
 @pytest.fixture
-def c(tmp_path, monkeypatch):
+def c(db, monkeypatch):
     monkeypatch.setattr(auth, "settings", dataclasses.replace(auth.settings, supabase_url=URL, supabase_jwt_secret=SECRET))
-    svc = Service(Database(tmp_path / "t.db"), MockProvider())
+    svc = Service(db, MockProvider())
     svc.ensure_seeded()
     monkeypatch.setattr(main, "service", svc)
     monkeypatch.setattr(main, "db", svc.db)
@@ -40,7 +39,7 @@ def c(tmp_path, monkeypatch):
 
 
 def test_private_problem_lifecycle(c):
-    ev, alice = tok("ev", "evaluator"), tok("alice")
+    ev, alice = tok("ev", "admin"), tok("alice")
     r = c.post("/api/problems", json={**PROBLEM, "access_code": "hire-2026"}, headers=H(ev))
     assert r.status_code == 200, r.text
     cid = r.json()["challenge"]["id"]
@@ -71,7 +70,7 @@ def test_private_problem_lifecycle(c):
 
 
 def test_candidates_cannot_set_codes(c):
-    ev = tok("ev", "evaluator")
+    ev = tok("ev", "admin")
     pid = None
     # give a candidate 500 karma via staff gifts on a shared post, then try to post a coded problem
     bob = tok("bob")

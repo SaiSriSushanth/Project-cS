@@ -1,7 +1,6 @@
 import pytest
 
 from app import insights, personas
-from app.db import Database
 from app.providers import MockProvider
 from app.service import Service
 
@@ -11,9 +10,9 @@ GOOD = ("Write merge_intervals(intervals). Input is a list of [start, end] pairs
 
 
 @pytest.fixture
-def svc(tmp_path):
+def svc(db):
     clock = personas.FakeClock(1_800_000_000)
-    s = Service(Database(tmp_path / "t.db"), MockProvider(), clock=clock)
+    s = Service(db, MockProvider(), clock=clock)
     s.ensure_seeded()
     s.clock_obj = clock
     personas.run_all(s.db, base_time=1_700_000_000)  # cohort

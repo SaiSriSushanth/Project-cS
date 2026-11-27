@@ -1,6 +1,6 @@
 """Problem showcase: every challenge with who created it, plus community-created problems.
 
-Anyone with at least karma.PROBLEM_THRESHOLD karma (or any evaluator/admin) can post a problem. It goes
+Anyone with at least karma.PROBLEM_THRESHOLD karma (or any admin) can post a problem. It goes
 through the same validation as the studio: the reference solution must pass every test before it is
 published, so a broken problem can never go live."""
 from __future__ import annotations
@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 from . import karma
 from .seed import DEFAULT_RUBRIC
-from .service import ServiceError, is_private
+from .service import ServiceError, is_private, is_removed
 
 if TYPE_CHECKING:
     from .auth import User
@@ -26,17 +26,18 @@ def creator_of(ch: dict) -> dict:
 
 
 def creator_tag(role: str) -> str:
-    return role if role in ("admin", "evaluator") else "user"
+    return "admin" if role in ("admin", "evaluator") else "user"  # problems made by former evaluators show as admin
 
 
-def showcase(svc: "Service", user: "User", sort: str = "new", creator: str | None = None) -> dict:
+def showcase(svc: "Service", user: "User", sort: str = "new", creator: str | None = None, q: str | None = None) -> dict:
+    needle = (q or "").strip().lower()[:80]
     stats = {r["challenge_id"]: dict(r) for r in svc.db.q(
         "SELECT s.challenge_id, COUNT(*) AS attempts, "
         f"AVG({svc.db.json_num('sc.data', 'total')}) AS avg_score, COUNT(DISTINCT s.user_id) AS people "
         "FROM sessions s LEFT JOIN scores sc ON sc.session_id = s.id GROUP BY s.challenge_id")}
     posts = {r["challenge_id"]: r["n"] for r in svc.db.q("SELECT challenge_id, COUNT(*) AS n FROM posts GROUP BY challenge_id")}
     out = []
-    for ch in svc.challenges():
+    for ch in svc.live_challenges():
         if is_private(ch) and not user.is_staff:
             continue  # private problems are only reachable by their access code
         c = creator_of(ch)
@@ -47,6 +48,7 @@ def showcase(svc: "Service", user: "User", sort: str = "new", creator: str | Non
             "public_tests": sum(t["visibility"] == "public" for t in ch["tests"]),
             "hidden_tests": sum(t["visibility"] == "hidden" for t in ch["tests"]),
             "creator": {"name": c["name"], "tag": creator_tag(c["role"]), "is_you": c["id"] == user.id},
+            "can_delete": can_delete(user, ch),
             "created_at": ch.get("created_at", 0),
             "attempts": st.get("attempts", 0), "people": st.get("people", 0),
             "avg_score": round(st["avg_score"], 1) if st.get("avg_score") is not None else None,
@@ -54,12 +56,28 @@ def showcase(svc: "Service", user: "User", sort: str = "new", creator: str | Non
             "private": is_private(ch),
             "access_code": ch.get("access_code") if user.is_staff else None,
         }
-        if creator in (None, "", item["creator"]["tag"]):
+        # search matches the problem (title, summary) or the person who made it
+        hit = not needle or any(needle in s.lower() for s in (item["title"], item["summary"], item["creator"]["name"]))
+        if hit and creator in (None, "", item["creator"]["tag"]):
             out.append(item)
     key = {"popular": lambda x: (-x["attempts"], -x["created_at"]), "new": lambda x: -x["created_at"]}.get(sort, lambda x: -x["created_at"])
     out.sort(key=key)
     return {"problems": out, "karma": karma.balance(svc, user.id), "threshold": karma.PROBLEM_THRESHOLD,
             "can_post": karma.can_post_problems(svc, user), "exempt": user.is_staff}
+
+
+def can_delete(user: "User", ch: dict) -> bool:
+    """Creators can delete their own problems; admins can delete any (including the built-in ones)."""
+    return user.role == "admin" or creator_of(ch)["id"] == user.id
+
+
+def delete(svc: "Service", user: "User", cid: str) -> dict:
+    ch = svc.challenge(cid)
+    if is_removed(ch) or (is_private(ch) and not user.is_staff):
+        raise ServiceError("Challenge not found", 404)
+    if not can_delete(user, ch):
+        raise ServiceError("You can only delete problems you created", 403)
+    return svc.delete_challenge(cid)
 
 
 def _slug(title: str) -> str:
@@ -103,7 +121,7 @@ def create(svc: "Service", user: "User", data: dict[str, Any]) -> dict:
         "mock": {"groups": {}},
         "creator": {"id": user.id, "name": user.name or "Anonymous", "role": user.role},
         "created_at": svc.clock(),
-        # only evaluators/admins may make a problem private (code-only, never listed or shared)
+        # only admins may make a problem private (code-only, never listed or shared)
         "access_code": data.get("access_code") if user.is_staff else None,
     }
     return svc.save_challenge(challenge)  # runs the reference against every test; rejects if any fail

@@ -113,6 +113,7 @@ def build(svc: "Service", user_id: str, email: str, is_staff: bool) -> dict:
     all_ch = svc.challenges()
     challenges = {c["id"]: c["title"] for c in all_ch}
     private = {c["id"] for c in all_ch if c.get("access_code")}
+    removed = {c["id"] for c in all_ch if c.get("removed_at")}
     out: dict = {"has_data": bool(mine), "in_progress": in_progress, "cohort_size": len(cohort)}
 
     # ---- challenge coverage (useful even before the first result)
@@ -124,7 +125,7 @@ def build(svc: "Service", user_id: str, email: str, is_staff: bool) -> dict:
          "best": max((f["total"] for f in by_ch[cid]), default=None),
          "last_at": max((f["started_at"] for f in by_ch[cid]), default=None), "private": cid in private}
         for cid, title in challenges.items()
-        if cid not in private or by_ch[cid]  # private problems show only once you've taken them
+        if (cid not in private and cid not in removed) or by_ch[cid]  # private/deleted: only once you've taken them
     ]
     if is_staff:
         ov = svc.db.q("SELECT session_id, component, ts FROM overrides WHERE reviewer=? ORDER BY ts DESC", (email,))

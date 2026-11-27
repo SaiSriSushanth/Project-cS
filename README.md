@@ -9,7 +9,7 @@ An assessment platform for AI-assisted coding. Candidates prompt a built-in assi
 cd backend
 python -m venv .venv
 .\.venv\Scripts\python -m pip install -r requirements.txt
-copy .env.example .env          # add OPENAI_API_KEY to use OpenAI; without it the offline mock model is used
+copy .env.example .env          # set DATABASE_URL (Supabase Postgres, required); add OPENAI_API_KEY for OpenAI (else the mock model)
 .\.venv\Scripts\python -m uvicorn app.main:app --port 8000
 
 # frontend (Node 20+)
@@ -30,8 +30,10 @@ All data lives in Supabase: identity in `auth.users` + `profiles`, and the app's
 - Access: only the backend reads and writes app tables. RLS is enabled on every table with no policies, so the browser keys get nothing; the backend connects as the database owner.
 - Deleting a Supabase account deletes that person's sessions, posts, likes, comments and karma (trigger `on_auth_user_deleted`); karma they gave others stays with the recipients.
 - Connection: set `DATABASE_URL` to the **transaction pooler** (port 6543). Work on one session is serialised across server instances with short lease rows in `app_locks`, so several backend instances can run side by side.
-- Without `DATABASE_URL` the backend falls back to a local SQLite file (handy offline).
-- Tests run on SQLite by default; `TEST_DATABASE_URL=<session pooler URL, port 5432>` runs the same suite on Postgres in throwaway schemas.
+- `DATABASE_URL` is required; the backend won't start without it. Postgres is the only database.
+- Tests run on Supabase Postgres, each test in its own throwaway schema that is dropped afterwards. They use `TEST_DATABASE_URL` if set, otherwise your `DATABASE_URL` switched to the **session pooler** (port 5432). A full run takes about 4–5 minutes.
+- Deleted accounts are signed out within a minute: the API checks that the account still exists in `auth.users` (cached 60 s), because a login token stays valid for up to an hour after the account is gone.
+- Remove people under **Authentication → Users** in Supabase. Deleting a row from `profiles` does not delete the account.
 
 ## Login (Supabase Auth)
 
@@ -44,16 +46,17 @@ Login is on when Supabase is configured; without it the app runs in local demo m
 Roles come from `app_metadata.role`, which users cannot edit. Everyone who signs up is a **candidate**. Promote someone in the Supabase SQL editor:
 
 ```sql
-select public.set_user_role('person@company.com', 'admin');      -- or 'evaluator' / 'candidate'
+select public.set_user_role('person@company.com', 'admin');      -- or 'candidate'
 ```
 
 The user must sign out and in again (or wait for the hourly token refresh) to get the new role.
 
 | Role | Can |
 |---|---|
-| candidate | start sessions, work only in their own sessions |
-| evaluator | + scorecards, reviews, overrides (logged with their email), exports, synthetic candidates |
-| admin | + challenge studio |
+| candidate | start sessions and work only in their own sessions, view their own scorecards, community, karma, post problems at 500 karma, delete their own problems |
+| admin | + all scorecards, reviews, overrides (logged with their email), exports, synthetic candidates, challenge studio, private access-code problems, post problems and gift karma without a balance, delete any problem or post |
+
+Use `set_user_role`, not the Table Editor: `profiles.role` is only a display copy. There used to be a separate evaluator role; it was merged into admin (`0004_merge_evaluator_into_admin.sql`), and tokens still carrying it are treated as admin.
 
 The API verifies every request's Supabase JWT (ES256 via the project's JWKS, issuer and audience checked) in `backend/app/auth.py`; the frontend hides pages by role but the API is the enforcement point.
 

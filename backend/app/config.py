@@ -17,8 +17,7 @@ class Settings:
     model: str  # code generation model
     judge_model: str  # prompt-quality judge (LLM half of the Prompt Quality score)
     provider: str  # "openai" | "mock"; "auto" picks openai when a key exists
-    db_path: Path
-    database_url: str  # Postgres (Supabase) when set; otherwise SQLite at db_path
+    database_url: str  # Supabase Postgres (transaction pooler); required
     # USD per 1M tokens, used only for cost analytics
     price_input: float
     price_cached_input: float
@@ -41,7 +40,6 @@ def _load() -> Settings:
         model=os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
         judge_model=os.getenv("OPENAI_JUDGE_MODEL", os.getenv("OPENAI_MODEL", "gpt-4o-mini")),
         provider=provider,
-        db_path=Path(os.getenv("DB_PATH", str(BACKEND_DIR / "codesavant.db"))),
         database_url=os.getenv("DATABASE_URL", "").strip(),
         price_input=float(os.getenv("PRICE_INPUT_PER_M", "0.15")),
         price_cached_input=float(os.getenv("PRICE_CACHED_INPUT_PER_M", "0.075")),

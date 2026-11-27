@@ -6,7 +6,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import auth, main
-from app.db import Database
 from app.providers import MockProvider
 from app.service import Service
 
@@ -27,9 +26,9 @@ def H(t):
 
 
 @pytest.fixture
-def c(tmp_path, monkeypatch):
+def c(db, monkeypatch):
     monkeypatch.setattr(auth, "settings", dataclasses.replace(auth.settings, supabase_url=URL, supabase_jwt_secret=SECRET))
-    svc = Service(Database(tmp_path / "t.db"), MockProvider())
+    svc = Service(db, MockProvider())
     svc.ensure_seeded()
     monkeypatch.setattr(main, "service", svc)
     monkeypatch.setattr(main, "db", svc.db)
@@ -68,7 +67,7 @@ def test_publish_rules(c):
 
 
 def test_feed_likes_comments_and_moderation(c):
-    alice, bob, mod = tok("alice", name="Alice"), tok("bob", name="Bob"), tok("mod", "evaluator", name="Mod")
+    alice, bob, mod = tok("alice", name="Alice"), tok("bob", name="Bob"), tok("mod", "admin", name="Mod")
     pid = c.post("/api/community/posts", json={"session_id": finished(c, alice)}, headers=H(alice)).json()["id"]
     feed = c.get("/api/community/posts", headers=H(bob)).json()
     assert feed["total"] == 1 and feed["posts"][0]["likes"] == 0 and not feed["posts"][0]["mine"]

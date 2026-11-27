@@ -2,7 +2,7 @@
 
 A post is a snapshot taken at publish time of what the author chose to share: score breakdown, token
 use, the prompt/reply history and the final code. Hidden-test content, integrity notes and reviewer
-details are never included. Authors can unpublish; evaluators and admins can remove any post or
+details are never included. Authors can unpublish; admins can remove any post or
 comment (moderation)."""
 from __future__ import annotations
 
@@ -120,14 +120,31 @@ FROM posts p
 """
 
 
-def feed(svc: "Service", user: "User", sort: str = "new", challenge: str | None = None, limit: int = 30, offset: int = 0) -> dict:
-    where, params = "", {"uid": user.id, "limit": max(1, min(limit, 100)), "offset": max(0, offset)}
+def like_pattern(q: str) -> str:
+    """Case-insensitive 'contains' pattern for LIKE ... ESCAPE '\\' (the user's % and _ match literally)."""
+    return "%" + q.lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+
+
+def feed(svc: "Service", user: "User", sort: str = "new", challenge: str | None = None, limit: int = 30, offset: int = 0,
+         q: str | None = None) -> dict:
+    conds, params = [], {"uid": user.id, "limit": max(1, min(limit, 100)), "offset": max(0, offset)}
     if challenge:
-        where = "WHERE p.challenge_id = :ch"
+        conds.append("p.challenge_id = :ch")
         params["ch"] = challenge
+    q = (q or "").strip()[:80]
+    if q:
+        # people by name, problems by title (titles live in the challenge JSON, so match them here)
+        needle = q.lower()
+        ids = [cid for cid, title in _titles(svc).items() if needle in title.lower()]
+        id_params = {f"c{i}": cid for i, cid in enumerate(ids)}
+        title_cond = f" OR p.challenge_id IN ({', '.join(':' + k for k in id_params)})" if ids else ""
+        conds.append(f"(LOWER(p.author_name) LIKE :q ESCAPE '\\'{title_cond})")
+        params.update(id_params, q=like_pattern(q))
+    where = ("WHERE " + " AND ".join(conds)) if conds else ""
     order = "likes DESC, p.created_at DESC" if sort == "top" else "p.created_at DESC"
     rows = svc.db.q(f"{_FEED_SQL} {where} ORDER BY {order} LIMIT :limit OFFSET :offset", params)
-    total = svc.db.one(f"SELECT COUNT(*) AS n FROM posts p {where}", {k: v for k, v in params.items() if k == "ch"})["n"]
+    total = svc.db.one(f"SELECT COUNT(*) AS n FROM posts p {where}",
+                       {k: v for k, v in params.items() if k not in ("uid", "limit", "offset")})["n"]
     return {"posts": [_summary(r, user) for r in rows], "total": total}
 
 

@@ -80,7 +80,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     return (
       <div className="tile tile-neutral max-w-xl px-6 pb-6 pt-7">
         <h1 className="text-2xl">No access to this page</h1>
-        <p className="mt-2 text-muted">You are signed in as {me.email} with the {me.role} role. This page needs {level === "admin" ? "an admin" : "an evaluator or admin"} account.</p>
+        <p className="mt-2 text-muted">You are signed in as {me.email} with the {me.role} role. This page needs an admin account.</p>
         <Link className="btn primary mt-5" href="/">Go to your assessments</Link>
       </div>
     );

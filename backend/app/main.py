@@ -1,9 +1,9 @@
 """HTTP API. Run: uvicorn app.main:app --port 8000 (from backend/).
 
 Access (when Supabase Auth is configured):
-  candidate  start sessions and work in their own sessions only
-  evaluator  + scorecards, reviews, overrides, exports, synthetic candidates
-  admin      + challenge studio
+  candidate  start sessions, work in their own sessions, community, karma, problems (with 500 karma)
+  admin      + scorecards, reviews, overrides, exports, synthetic candidates, challenge studio,
+             private problems, deleting any problem or post
 Without SUPABASE_URL every request acts as a local admin (offline demo mode).
 """
 from __future__ import annotations
@@ -15,16 +15,17 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
-from . import community, export, insights, karma, personas, problems
+from . import auth, community, export, insights, karma, personas, problems
 from .auth import User, auth_enabled, current_user, require_admin, require_staff
 from .config import settings
 from .db import Database
 from .providers import get_provider
 from .service import Service, ServiceError, is_private
 
-db = Database(settings.database_url or settings.db_path)  # Supabase Postgres when DATABASE_URL is set
+db = Database(settings.database_url)  # Supabase Postgres
 service = Service(db, get_provider())
 service.ensure_seeded()
+auth.account_lookup = lambda uid: db.account_exists(uid)  # cut off deleted accounts straight away
 
 app = FastAPI(title="CodeSavant API", version="0.2.0")
 app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_methods=["*"], allow_headers=["*"],
@@ -92,7 +93,7 @@ def my_insights(user: User = Depends(current_user)) -> dict:
 @app.get("/api/challenges")
 def list_challenges(user: User = Depends(current_user)) -> list[dict]:
     # private (access-code) problems are never listed to candidates
-    return [Service.public_challenge(c) for c in service.challenges() if user.is_staff or not is_private(c)]
+    return [Service.public_challenge(c) for c in service.live_challenges() if user.is_staff or not is_private(c)]
 
 
 @app.get("/api/admin/challenges/{cid}")
@@ -131,13 +132,19 @@ def gift_karma(pid: str, body: GiftIn, user: User = Depends(current_user)) -> di
 
 
 @app.get("/api/problems")
-def list_problems(sort: str = "new", creator: str | None = None, user: User = Depends(current_user)) -> dict:
-    return problems.showcase(service, user, sort, creator)
+def list_problems(sort: str = "new", creator: str | None = None, q: str | None = None,
+                  user: User = Depends(current_user)) -> dict:
+    return problems.showcase(service, user, sort, creator, q)
 
 
 @app.post("/api/problems")
 def post_problem(body: dict[str, Any], user: User = Depends(current_user)) -> dict:
     return problems.create(service, user, body)
+
+
+@app.delete("/api/problems/{cid}")
+def delete_problem(cid: str, user: User = Depends(current_user)) -> dict:
+    return problems.delete(service, user, cid)
 
 
 # ---------------------------------------------------------------- candidate
@@ -214,8 +221,8 @@ class CommentIn(BaseModel):
 
 @app.get("/api/community/posts")
 def community_feed(sort: str = "new", challenge: str | None = None, limit: int = 30, offset: int = 0,
-                   user: User = Depends(current_user)) -> dict:
-    return community.feed(service, user, sort, challenge, limit, offset)
+                   q: str | None = None, user: User = Depends(current_user)) -> dict:
+    return community.feed(service, user, sort, challenge, limit, offset, q)
 
 
 @app.post("/api/community/posts")

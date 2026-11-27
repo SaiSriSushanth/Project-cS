@@ -42,6 +42,12 @@ def is_private(ch: dict) -> bool:
     return bool(ch.get("access_code"))
 
 
+def is_removed(ch: dict) -> bool:
+    """Deleted by its creator after people had taken it: kept so their results still open, but it can't be
+    listed, found by code or started again."""
+    return bool(ch.get("removed_at"))
+
+
 class ServiceError(Exception):
     def __init__(self, message: str, status: int = 400):
         super().__init__(message)
@@ -70,12 +76,32 @@ class Service:
         return json.loads(row["data"])
 
     def challenges(self) -> list[dict]:
+        """Every challenge, deleted ones included (old sessions and posts still need their titles)."""
         return [json.loads(r["data"]) for r in self.db.q("SELECT data FROM challenges ORDER BY created_at, id")]
+
+    def live_challenges(self) -> list[dict]:
+        """Challenges people can still find and start."""
+        return [c for c in self.challenges() if not is_removed(c)]
+
+    def delete_challenge(self, cid: str) -> dict:
+        """Remove a problem. If nobody has taken it, the row goes; otherwise it's hidden (soft delete) so
+        existing sessions, scorecards, community posts and karma history keep working."""
+        ch = self.challenge(cid)
+        if is_removed(ch):
+            raise ServiceError("Challenge not found", 404)
+        used = self.db.one("SELECT COUNT(*) AS n FROM sessions WHERE challenge_id=?", (cid,))["n"]
+        if used:
+            # drop the access code too, so it can be reused for a new problem
+            data = {**ch, "removed_at": self.clock(), "access_code": None}
+            self.db.x("UPDATE challenges SET data=?, updated_at=? WHERE id=?", (json.dumps(data), self.clock(), cid))
+        else:
+            self.db.x("DELETE FROM challenges WHERE id=?", (cid,))
+        return {"deleted": cid, "kept_for_history": bool(used), "sessions": int(used)}
 
     def challenge_by_code(self, code: str) -> dict:
         c = normalize_code(code)
         if c:
-            for ch in self.challenges():
+            for ch in self.live_challenges():
                 if normalize_code(ch.get("access_code")) == c:
                     return ch
         raise ServiceError("No problem matches that code. Check it with whoever gave it to you.", 404)
@@ -97,7 +123,7 @@ class Service:
             raise ServiceError("At least one public test is required")
         code = normalize_code(data.get("access_code"))
         if code:
-            for other in self.challenges():
+            for other in self.live_challenges():
                 if other["id"] != data["id"] and normalize_code(other.get("access_code")) == code:
                     raise ServiceError("That access code is already used by another problem", 409)
         data = {**data, "access_code": code or None}
@@ -144,6 +170,8 @@ class Service:
         if not name:
             raise ServiceError("Candidate name is required")
         ch = self.challenge(challenge_id)
+        if is_removed(ch):
+            raise ServiceError("This problem has been deleted", 404)
         now = self.clock()
         sid = uuid.uuid4().hex[:12]
         self.db.x("INSERT INTO sessions(id, candidate_name, challenge_id, status, phase, started_at, ends_at, persona, user_id) "
@@ -446,6 +474,11 @@ class Service:
         self.db.x("UPDATE sessions SET status=?, phase='done', submitted_at=? WHERE id=?", (status, now, sid))
         self.db.log_event(sid, "submitted", {"reason": reason, "version": cur["n"], "passed": run["passed"],
                                              "total": run["total"]}, now)
+        if run["total"] and run["passed"] == run["total"]:  # solved: every public and hidden test passes
+            from . import karma  # local import: karma imports this module
+            awarded = karma.on_solve(self, s.get("user_id"), ch)
+            if awarded:
+                self.db.log_event(sid, "karma_awarded", {"amount": awarded, "reason": "solve"}, now)
         return self.rescore(sid)
 
     def integrity(self, sid: str, type_: str, detail: str) -> dict:
@@ -572,8 +605,8 @@ class Service:
                         n = len(d["evidence"])
                         d["evidence"] = [f"{n} hidden test{'s' if n > 1 else ''}"]
                 if comp.get("override"):
-                    comp["override"] = {**comp["override"], "reviewer": "an evaluator"}
-            score["overrides"] = [{**o, "reviewer": "an evaluator"} for o in score.get("overrides", [])]
+                    comp["override"] = {**comp["override"], "reviewer": "an admin"}
+            score["overrides"] = [{**o, "reviewer": "an admin"} for o in score.get("overrides", [])]
             score["integrity"] = []
         bug = dict(full["bug"]) if full["bug"] else None
         if bug:

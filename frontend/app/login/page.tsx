@@ -60,7 +60,7 @@ function LoginInner() {
       <section className="card p-6 md:p-10" aria-labelledby="login-h">
         <div className="mb-6 flex items-center gap-2 font-display text-lg font-bold md:hidden"><Mark size={24} />CodeSavant</div>
         <h1 id="login-h">{mode === "signin" ? "Sign in" : "Create your account"}</h1>
-        <p className="mt-1.5 text-muted">{mode === "signin" ? "Use the email you were invited with." : "Candidates can register here. Evaluator access is granted by an admin."}</p>
+        <p className="mt-1.5 text-muted">{mode === "signin" ? "Use the email you were invited with." : "Candidates can register here. Admin access is granted by an existing admin."}</p>
 
         <div className="mt-6 flex gap-1.5" role="group" aria-label="Sign in or create an account">
           <button type="button" className="chip" aria-pressed={mode === "signin"} onClick={() => { setMode("signin"); setError(null); }}>Sign in</button>

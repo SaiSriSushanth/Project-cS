@@ -4,7 +4,7 @@ import { api, type Karma } from "@/lib/api";
 
 const PRESETS = [5, 10, 25, 50, 100];
 
-/** Gift karma to a post's author. Gifts are paid from your own balance (evaluators and admins are exempt). */
+/** Gift karma to a post's author. Gifts are paid from your own balance (admins are exempt). */
 export function GiftDialog({ open, postId, author, onClose, onGifted }: {
   open: boolean; postId: string; author: string; onClose: () => void; onGifted: (r: { gifted: number; post_gifts: number }) => void;
 }) {

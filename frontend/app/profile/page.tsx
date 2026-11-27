@@ -250,7 +250,7 @@ export default function Profile() {
   );
 }
 
-const KIND_LABEL: Record<string, string> = { like: "Like", unlike: "Like removed", gift_received: "Gift from", gift_sent: "You gifted" };
+const KIND_LABEL: Record<string, string> = { like: "Like", unlike: "Like removed", gift_received: "Gift from", gift_sent: "You gifted", solve: "Solved" };
 
 function KarmaPanel() {
   const [k, setK] = useState<Karma | null>(null);
@@ -276,23 +276,24 @@ function KarmaPanel() {
             <p className="mt-1.5 text-sm text-ink2">{toGo ? `${toGo} more to unlock posting problems (${k.threshold} needed).` : "You can post problems."}</p>
           </>
         )}
-        <dl className="mt-4 grid grid-cols-3 gap-2 border-t border-[#f1e0bd] pt-3 text-xs">
+        <dl className="mt-4 grid grid-cols-4 gap-2 border-t border-[#f1e0bd] pt-3 text-xs">
+          <div><dt className="text-muted">From solves</dt><dd className="num text-base">{k.from_solves}</dd></div>
           <div><dt className="text-muted">From likes</dt><dd className="num text-base">{k.from_likes}</dd></div>
           <div><dt className="text-muted">From gifts</dt><dd className="num text-base">{k.from_gifts}</dd></div>
           <div><dt className="text-muted">Gifted away</dt><dd className="num text-base">{k.gifted_away}</dd></div>
         </dl>
-        <p className="mt-3 text-xs text-muted">Each like on your posts earns {k.like_value}. Others can gift you +{k.gift_min} to +{k.gift_max} from their own balance.</p>
+        <p className="mt-3 text-xs text-muted">Solving a problem (every test passing, first time only, not your own) earns {k.solve_value}. Each like on your posts earns {k.like_value}. Others can gift you +{k.gift_min} to +{k.gift_max} from their own balance.</p>
       </div>
       <div className="card p-5 md:col-span-7">
         <h2>Recent karma</h2>
-        {k.history.length === 0 ? <p className="mt-2 text-sm text-muted">No karma activity yet. Share an assessment in Community; likes and gifts on it earn karma.</p> : (
+        {k.history.length === 0 ? <p className="mt-2 text-sm text-muted">No karma activity yet. Solve a problem, or share an assessment in Community; likes and gifts on it earn karma.</p> : (
           <ol className="mt-2 max-h-[220px] overflow-y-auto">
             {k.history.map((h, i) => (
               <li key={i} className="rowline flex items-center gap-3 py-2 text-sm">
                 <span className={`num w-14 flex-none text-right ${h.amount > 0 ? "text-teal" : "text-rose"}`}>{h.amount > 0 ? "+" : ""}{h.amount}</span>
                 <span className="min-w-0 flex-1 truncate">
                   {KIND_LABEL[h.kind]}{h.kind !== "gift_sent" && h.from_name ? ` ${h.kind === "gift_received" ? "" : "by "}${h.from_name}` : ""}
-                  {h.challenge && <span className="text-muted"> on {h.post_id ? <Link className="underline underline-offset-2 hover:text-brand" href={`/community/${h.post_id}`}>{h.challenge}</Link> : h.challenge}</span>}
+                  {h.challenge && <span className="text-muted">{h.kind === "solve" ? " " : " on "}{h.post_id ? <Link className="underline underline-offset-2 hover:text-brand" href={`/community/${h.post_id}`}>{h.challenge}</Link> : h.challenge}</span>}
                 </span>
                 <span className="flex-none text-xs text-muted">{timeAgo(h.created_at)}</span>
               </li>
